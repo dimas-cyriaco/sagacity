@@ -18,28 +18,6 @@ export class DAG {
     this.adjacenceList[from].push(to)
   }
 
-  public dfs(start: string, target: string, visited: Set<string>): number {
-    if (visited.has(start)) {
-      return 0
-    }
-
-    if (start === target) {
-      return 1
-    }
-
-    let count = 0
-
-    visited.add(start)
-
-    this.adjacenceList[start].forEach((neighbor) => {
-      count += this.dfs(neighbor, target, visited)
-    })
-
-    visited.delete(start)
-
-    return count
-  }
-
   // Shortest path from start to target.
   public bfs(start: string, target: string): number {
     let length = 0
