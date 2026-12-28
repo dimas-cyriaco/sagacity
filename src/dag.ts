@@ -18,45 +18,6 @@ export class DAG {
     this.adjacenceList[from].push(to)
   }
 
-  // Shortest path from start to target.
-  public bfs(start: string, target: string): number {
-    let length = 0
-
-    const visited = new Set<string>()
-
-    visited.add(start)
-
-    const queue = []
-
-    queue.push(start)
-
-    while (queue.length > 0) {
-      const currentLength = queue.length
-
-      for (let i = currentLength; i > 0; i--) {
-        const current = queue.pop()
-        if (!current) {
-          throw new Error("Boom")
-        }
-
-        if (current === target) {
-          return length
-        }
-
-        this.adjacenceList[current].forEach((neighbor) => {
-          if (!visited.has(neighbor)) {
-            visited.add(neighbor)
-            queue.push(neighbor)
-          }
-        })
-      }
-
-      length += 1
-    }
-
-    return length
-  }
-
   public topologicalSort(): string[] {
     let sorted: string[] = []
     let visited = new Set<string>()
