@@ -1,31 +1,31 @@
-type Payload<T> = { node: T; outgoing: string[] }
+type AdjacencyEntry<Node> = { node: Node; outgoingIds: string[] }
 
-export class DAG<T extends { id: string }> {
-  private adjacenceList: Map<string, Payload<T>>
+export class DAG<Node extends { id: string }> {
+  private adjacencyList: Map<string, AdjacencyEntry<Node>>
 
   constructor() {
-    this.adjacenceList = new Map<string, Payload<T>>()
+    this.adjacencyList = new Map<string, AdjacencyEntry<Node>>()
   }
 
-  public addNode(node: T) {
-    if (!this.adjacenceList.has(node.id)) {
-      this.adjacenceList.set(node.id, { node, outgoing: [] })
+  public addNode(node: Node) {
+    if (!this.adjacencyList.has(node.id)) {
+      this.adjacencyList.set(node.id, { node, outgoingIds: [] })
     }
   }
 
-  public addEdge(from: T, to: T): void {
+  public addEdge(from: Node, to: Node): void {
     this.addNode(from)
     this.addNode(to)
 
-    this.adjacenceList.get(from.id)?.outgoing.push(to.id)
+    this.adjacencyList.get(from.id)?.outgoingIds.push(to.id)
   }
 
-  public topologicalSort(): T[] {
-    let sorted: T[] = []
+  public topologicalSort(): Node[] {
+    let sorted: Node[] = []
     let visited = new Set<string>()
     let path = new Set<string>()
 
-    this.adjacenceList.forEach((value) => {
+    this.adjacencyList.forEach((value) => {
       this.depthFirstSearch(value, sorted, visited, path)
     })
 
@@ -33,8 +33,8 @@ export class DAG<T extends { id: string }> {
   }
 
   private depthFirstSearch(
-    current: Payload<T>,
-    sorted: T[],
+    current: AdjacencyEntry<Node>,
+    sorted: Node[],
     visited: Set<string>,
     path: Set<string>,
   ): void {
@@ -49,8 +49,8 @@ export class DAG<T extends { id: string }> {
     visited.add(current.node.id)
     path.add(current.node.id)
 
-    current.outgoing.forEach((neighborId) => {
-      const payload = this.adjacenceList.get(neighborId)
+    current.outgoingIds.forEach((neighborId) => {
+      const payload = this.adjacencyList.get(neighborId)
       if (!payload) {
         return
       }
