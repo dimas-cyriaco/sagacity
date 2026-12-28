@@ -1,10 +1,11 @@
-type AdjacencyEntry<Node> = { node: Node; outgoingIds: string[] }
+type NodeId = string
+type AdjacencyEntry<Node> = { node: Node; outgoingIds: NodeId[] }
 
-export class DAG<Node extends { id: string }> {
-  private adjacencyList: Map<string, AdjacencyEntry<Node>>
+export class DAG<Node extends { id: NodeId }> {
+  private adjacencyList: Map<NodeId, AdjacencyEntry<Node>>
 
   constructor() {
-    this.adjacencyList = new Map<string, AdjacencyEntry<Node>>()
+    this.adjacencyList = new Map()
   }
 
   /**
@@ -36,8 +37,8 @@ export class DAG<Node extends { id: string }> {
    */
   public topologicalSort(): Node[] {
     let sorted: Node[] = []
-    let visited = new Set<string>()
-    let path = new Set<string>()
+    let visited = new Set<NodeId>()
+    let path = new Set<NodeId>()
 
     this.adjacencyList.forEach((value) => {
       this.depthFirstSearch(value, sorted, visited, path)
@@ -49,8 +50,8 @@ export class DAG<Node extends { id: string }> {
   private depthFirstSearch(
     current: AdjacencyEntry<Node>,
     sorted: Node[],
-    visited: Set<string>,
-    path: Set<string>,
+    visited: Set<NodeId>,
+    path: Set<NodeId>,
   ): void {
     if (path.has(current.node.id)) {
       throw new Error("Cycle detected.")
@@ -64,12 +65,12 @@ export class DAG<Node extends { id: string }> {
     path.add(current.node.id)
 
     current.outgoingIds.forEach((neighborId) => {
-      const payload = this.adjacencyList.get(neighborId)
-      if (!payload) {
+      const neighborEntry = this.adjacencyList.get(neighborId)
+      if (!neighborEntry) {
         return
       }
 
-      this.depthFirstSearch(payload, sorted, visited, path)
+      this.depthFirstSearch(neighborEntry, sorted, visited, path)
     })
 
     path.delete(current.node.id)
