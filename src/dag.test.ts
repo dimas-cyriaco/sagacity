@@ -43,10 +43,15 @@ describe("DAG", () => {
     expect(count).toEqual(2)
   })
 
-  it("topologicalOrder return nodes in topologial order", async () => {
+  it("topologicalSort return nodes in topologial order", async () => {
     // Arrange
 
     const dag = new DAG()
+
+    // A --> B --> C
+    //       |     |
+    //       |     v
+    //       +---> E --> D
 
     dag.addEdge("B", "C")
     dag.addEdge("E", "D")
