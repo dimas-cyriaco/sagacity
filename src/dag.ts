@@ -7,12 +7,20 @@ export class DAG<Node extends { id: string }> {
     this.adjacencyList = new Map<string, AdjacencyEntry<Node>>()
   }
 
+  /**
+   * Registers a node by ID, keeping the first object registered for that ID.
+   * A node's ID must not change after registration.
+   */
   public addNode(node: Node) {
     if (!this.adjacencyList.has(node.id)) {
       this.adjacencyList.set(node.id, { node, outgoingIds: [] })
     }
   }
 
+  /**
+   * Adds an edge requiring `from` to appear before `to` in a topological sort.
+   * Registers either endpoint if missing. Does not check for cycles.
+   */
   public addEdge(from: Node, to: Node): void {
     this.addNode(from)
     this.addNode(to)
@@ -20,6 +28,12 @@ export class DAG<Node extends { id: string }> {
     this.adjacencyList.get(from.id)?.outgoingIds.push(to.id)
   }
 
+  /**
+   * Returns the original registered node objects in topological order.
+   * Nodes with no directed path between them may appear in either order.
+   *
+   * @throws {Error} If the graph contains a cycle.
+   */
   public topologicalSort(): Node[] {
     let sorted: Node[] = []
     let visited = new Set<string>()
