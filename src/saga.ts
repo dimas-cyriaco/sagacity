@@ -5,11 +5,14 @@ import { DAG } from "./dag.ts"
 import {
   DuplicatedStepIdsError,
   MissingDependencyError,
+  MissingDependencyOutputError,
   StepCycleDetectedError,
   StepExecutionError,
-  type SagaError,
+  type SagaDefinitionError,
+  type SagaExecutionError,
 } from "./errors.ts"
 import { tracer } from "./instrumentation.ts"
+import { errorToString } from "./utils.ts"
 
 const executeStep = Symbol("executeStep")
 const compensateStep = Symbol("compensateStep")
@@ -20,7 +23,10 @@ type Results = ReadonlyMap<StepRef, unknown>
 export type Step<Id extends string, Input, Output> = {
   readonly id: Id
   readonly dependsOn: readonly StepRef[]
-  readonly [executeStep]: (input: Input, results: Results) => Promise<Output>
+  readonly [executeStep]: (
+    input: Input,
+    results: Results,
+  ) => Promise<Result.Result<Output, SagaExecutionError>>
   readonly [compensateStep]: (output: unknown) => Promise<void>
 }
 
@@ -52,17 +58,25 @@ export function defineStep<
     id,
     dependsOn: dependencies,
 
-    [executeStep](input, results) {
-      const entries = dependencies.map((dependency) => {
+    async [executeStep](input, results) {
+      const dependencyOutputMappingResult = Result.sequence(dependencies, (dependency) => {
         if (!results.has(dependency)) {
-          throw new Error(`Missing result for dependency: ${dependency.id}`)
+          return Result.fail(new MissingDependencyOutputError())
         }
 
-        return [dependency.id, results.get(dependency)] as const
+        return Result.succeed([dependency.id, results.get(dependency)] as const)
       })
 
-      const deps = Object.fromEntries(entries) as DependencyOutputs<D>
-      return Promise.resolve(execute(input, deps))
+      if (Result.isFailure(dependencyOutputMappingResult)) {
+        return dependencyOutputMappingResult
+      }
+
+      const deps = Object.fromEntries(dependencyOutputMappingResult.value) as DependencyOutputs<D>
+
+      return Result.try({
+        try: async () => execute(input, deps),
+        catch: (cause) => new StepExecutionError({ cause }),
+      })
     },
     async [compensateStep](output: unknown) {
       if (!compensate) {
@@ -88,13 +102,13 @@ export function defineSaga<Input>({ id, steps }: Saga<Input>): Saga<Input> {
 export async function runSaga<Input>(
   saga: Saga<Input>,
   input: NoInfer<Input>,
-): Promise<Result.Result<void, SagaError>> {
+): Promise<Result.Result<void, SagaDefinitionError>> {
   return await tracer.startActiveSpan(
     "sagaz.run",
     {
       attributes: { "sagaz.saga.id": saga.id },
     },
-    async (span): Promise<Result.Result<void, SagaError>> => {
+    async (span): Promise<Result.Result<void, SagaDefinitionError>> => {
       try {
         const results = new Map<StepRef, unknown>()
 
@@ -130,18 +144,14 @@ export async function runSaga<Input>(
         }
 
         for (const orderedStep of sortResult.value) {
-          try {
-            const output = await orderedStep[executeStep](input, results)
-            results.set(orderedStep, output)
-          } catch (error) {
+          const stepResult = await orderedStep[executeStep](input, results)
+
+          if (Result.isFailure(stepResult)) {
+            const error = stepResult.error.cause
+
             span.addEvent("sagaz.step.failed", {
               "sagaz.step.id": orderedStep.id,
-              "exception.message":
-                error instanceof Error
-                  ? error.message
-                  : typeof error === "string"
-                    ? error
-                    : undefined,
+              "exception.message": errorToString(error),
             })
 
             for (const [step, result] of [...results.entries()].reverse()) {
@@ -150,12 +160,7 @@ export async function runSaga<Input>(
               } catch (error) {
                 span.addEvent("sagaz.compensation.failed", {
                   "sagaz.step.id": step.id,
-                  "exception.message":
-                    error instanceof Error
-                      ? error.message
-                      : typeof error === "string"
-                        ? error
-                        : undefined,
+                  "exception.message": errorToString(error),
                 })
               }
             }
@@ -166,6 +171,8 @@ export async function runSaga<Input>(
               }),
             )
           }
+
+          results.set(orderedStep, stepResult.value)
         }
       } catch (error) {
         span.setStatus({ code: SpanStatusCode.ERROR })

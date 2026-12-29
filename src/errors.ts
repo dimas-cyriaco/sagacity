@@ -22,8 +22,15 @@ export class StepExecutionError extends ErrorFactory({
   message: "An error ocurred while executing a step",
 }) {}
 
-export type SagaError =
+export type SagaDefinitionError =
   | StepCycleDetectedError
   | DuplicatedStepIdsError
   | MissingDependencyError
   | StepExecutionError
+
+export class MissingDependencyOutputError extends ErrorFactory({
+  name: "MissingDependencyOutput",
+  message: "An dependency output is missing",
+}) {}
+
+export type SagaExecutionError = MissingDependencyOutputError | StepExecutionError
