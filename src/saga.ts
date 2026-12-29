@@ -1,19 +1,19 @@
-const executeStep = Symbol("executeStep");
+const executeStep = Symbol("executeStep")
 
-type StepRef = Step<string, never, unknown>;
-type Results = ReadonlyMap<StepRef, unknown>;
+type StepRef = Step<string, never, unknown>
+type Results = ReadonlyMap<StepRef, unknown>
 
 export type Step<Id extends string, Input, Output> = {
-  readonly id: Id;
-  readonly dependsOn: readonly StepRef[];
-  readonly [executeStep]: (input: Input, results: Results) => Promise<Output>;
-};
+  readonly id: Id
+  readonly dependsOn: readonly StepRef[]
+  readonly [executeStep]: (input: Input, results: Results) => Promise<Output>
+}
 
-type OutputOf<S> = S extends Step<string, never, infer Output> ? Output : never;
+type OutputOf<S> = S extends Step<string, never, infer Output> ? Output : never
 
 type DependencyOutputs<D extends readonly StepRef[]> = {
-  [S in D[number] as S["id"]]: OutputOf<S>;
-};
+  [S in D[number] as S["id"]]: OutputOf<S>
+}
 
 export function defineStep<
   const Id extends string,
@@ -25,11 +25,11 @@ export function defineStep<
   dependsOn,
   execute,
 }: {
-  id: Id;
-  dependsOn: D;
-  execute: (input: Input, deps: NoInfer<DependencyOutputs<D>>) => Output;
+  id: Id
+  dependsOn: D
+  execute: (input: Input, deps: NoInfer<DependencyOutputs<D>>) => Output
 }): Step<Id, Input, Awaited<Output>> {
-  const dependencies = Object.freeze([...dependsOn]);
+  const dependencies = Object.freeze([...dependsOn])
 
   const step: Step<Id, Input, Awaited<Output>> = {
     id,
@@ -38,36 +38,36 @@ export function defineStep<
     [executeStep](input, results) {
       const entries = dependencies.map((dependency) => {
         if (!results.has(dependency)) {
-          throw new Error(`Missing result for dependency: ${dependency.id}`);
+          throw new Error(`Missing result for dependency: ${dependency.id}`)
         }
 
-        return [dependency.id, results.get(dependency)] as const;
-      });
+        return [dependency.id, results.get(dependency)] as const
+      })
 
-      const deps = Object.fromEntries(entries) as DependencyOutputs<D>;
-      return Promise.resolve(execute(input, deps));
+      const deps = Object.fromEntries(entries) as DependencyOutputs<D>
+      return Promise.resolve(execute(input, deps))
     },
-  };
+  }
 
-  return Object.freeze(step);
+  return Object.freeze(step)
 }
 
 export type Saga<Input> = {
-  readonly id: string;
-  readonly steps: readonly Step<string, Input, unknown>[];
-};
+  readonly id: string
+  readonly steps: readonly Step<string, Input, unknown>[]
+}
 
 export function defineSaga<Input>({ id, steps }: Saga<Input>): Saga<Input> {
-  return Object.freeze({ id, steps: Object.freeze([...steps]) });
+  return Object.freeze({ id, steps: Object.freeze([...steps]) })
 }
 
 export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): Promise<void> {
-  const results = new Map<StepRef, unknown>();
+  const results = new Map<StepRef, unknown>()
 
   for (const step of saga.steps) {
-    const output = await step[executeStep](input, results);
+    const output = await step[executeStep](input, results)
 
-    results.set(step, output);
+    results.set(step, output)
   }
 }
 
