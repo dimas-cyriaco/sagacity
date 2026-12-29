@@ -102,7 +102,7 @@ describe("Saga", () => {
 
     const saga = defineSaga<string>({
       id: "checkout",
-      steps: [charge, reserveStock],
+      steps: [reserveStock, charge],
     })
 
     // Act
