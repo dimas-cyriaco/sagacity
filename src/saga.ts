@@ -1,6 +1,7 @@
 import { DAG } from "./dag.ts"
 
 const executeStep = Symbol("executeStep")
+const compensateStep = Symbol("compensateStep")
 
 type StepRef = Step<string, never, unknown>
 type Results = ReadonlyMap<StepRef, unknown>
@@ -9,6 +10,7 @@ export type Step<Id extends string, Input, Output> = {
   readonly id: Id
   readonly dependsOn: readonly StepRef[]
   readonly [executeStep]: (input: Input, results: Results) => Promise<Output>
+  readonly [compensateStep]: (output: unknown) => Promise<void>
 }
 
 type OutputOf<S> = S extends Step<string, never, infer Output> ? Output : never
@@ -26,10 +28,12 @@ export function defineStep<
   id,
   dependsOn,
   execute,
+  compensate,
 }: {
   id: Id
   dependsOn: D
   execute: (input: Input, deps: NoInfer<DependencyOutputs<D>>) => Output
+  compensate?: (output: Awaited<Output>) => Promise<void>
 }): Step<Id, Input, Awaited<Output>> {
   const dependencies = Object.freeze([...dependsOn])
 
@@ -48,6 +52,13 @@ export function defineStep<
 
       const deps = Object.fromEntries(entries) as DependencyOutputs<D>
       return Promise.resolve(execute(input, deps))
+    },
+    async [compensateStep](output: unknown) {
+      if (!compensate) {
+        return
+      }
+
+      return compensate(output as Awaited<Output>)
     },
   }
 
@@ -92,8 +103,20 @@ export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): 
     })
   }
 
-  for (const orderedStep of dag.topologicalSort()) {
-    const output = await orderedStep[executeStep](input, results)
-    results.set(orderedStep, output)
+  try {
+    for (const orderedStep of dag.topologicalSort()) {
+      const output = await orderedStep[executeStep](input, results)
+      results.set(orderedStep, output)
+    }
+  } catch (error) {
+    for (const [step, result] of [...results.entries()].reverse()) {
+      try {
+        await step[compensateStep](result)
+      } catch (error) {
+        console.error(`Failing compensating step ${step.id}`, error)
+      }
+    }
+
+    throw error
   }
 }

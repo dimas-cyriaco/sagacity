@@ -256,4 +256,104 @@ describe("Saga", () => {
     expect(onCharge).toHaveBeenCalledWith("order-1", "reservation:sku-42")
     expect(onShipReplacement).toHaveBeenCalledWith("return-1", "reservation:sku-99")
   })
+
+  it("compensates completed steps in reverse order with their outputs", async () => {
+    // Arrange
+
+    const compensated: { action: string; output: string }[] = []
+    const failure = new Error("Shipping unavailable")
+
+    const reserveStock = defineStep({
+      id: "reserveStock",
+      dependsOn: [],
+      execute: () => "reservation-42",
+      compensate: (output) => {
+        compensated.push({ action: "releaseStock", output })
+        return Promise.resolve()
+      },
+    })
+
+    const charge = defineStep({
+      id: "charge",
+      dependsOn: [reserveStock],
+      execute: () => "charge-42",
+      compensate: (output) => {
+        compensated.push({ action: "refundPayment", output })
+        return Promise.resolve()
+      },
+    })
+
+    const ship = defineStep({
+      id: "ship",
+      dependsOn: [charge],
+      execute: () => {
+        throw failure
+      },
+    })
+
+    const saga = defineSaga({
+      id: "checkout",
+      steps: [reserveStock, charge, ship],
+    })
+
+    // Act
+
+    const run = runSaga(saga, undefined)
+
+    // Assert
+
+    await expect(run).rejects.toBe(failure)
+    expect(compensated).toEqual([
+      { action: "refundPayment", output: "charge-42" },
+      { action: "releaseStock", output: "reservation-42" },
+    ])
+  })
+
+  it("continues compensation when a compensation fails", async () => {
+    // Arrange
+
+    const attempts: string[] = []
+
+    const reserveStock = defineStep({
+      id: "reserveStock",
+      dependsOn: [],
+      execute: () => "reservation-42",
+      compensate: () => {
+        attempts.push("releaseStock")
+        return Promise.resolve()
+      },
+    })
+
+    const charge = defineStep({
+      id: "charge",
+      dependsOn: [reserveStock],
+      execute: () => "charge-42",
+      compensate: () => {
+        attempts.push("refundPayment")
+        return Promise.reject(new Error("Refund unavailable"))
+      },
+    })
+
+    const ship = defineStep({
+      id: "ship",
+      dependsOn: [charge],
+      execute: () => {
+        throw new Error("Shipping unavailable")
+      },
+    })
+
+    const saga = defineSaga({
+      id: "checkout",
+      steps: [reserveStock, charge, ship],
+    })
+
+    // Act
+
+    const run = runSaga(saga, undefined)
+
+    // Assert
+
+    await expect(run).rejects.toThrow()
+    expect(attempts).toEqual(["refundPayment", "releaseStock"])
+  })
 })
