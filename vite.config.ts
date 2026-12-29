@@ -26,4 +26,7 @@ export default defineConfig({
     semi: false,
     sortImports: true,
   },
+  test: {
+    setupFiles: ["./vitest.setup.ts"],
+  },
 })

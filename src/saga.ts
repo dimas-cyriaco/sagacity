@@ -2,6 +2,13 @@ import { SpanStatusCode } from "@opentelemetry/api"
 import { Result } from "@praha/byethrow"
 
 import { DAG } from "./dag.ts"
+import {
+  DuplicatedStepIdsError,
+  MissingDependencyError,
+  StepCycleDetectedError,
+  StepExecutionError,
+  type SagaError,
+} from "./errors.ts"
 import { tracer } from "./instrumentation.ts"
 
 const executeStep = Symbol("executeStep")
@@ -78,13 +85,16 @@ export function defineSaga<Input>({ id, steps }: Saga<Input>): Saga<Input> {
   return Object.freeze({ id, steps: Object.freeze([...steps]) })
 }
 
-export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): Promise<void> {
-  await tracer.startActiveSpan(
+export async function runSaga<Input>(
+  saga: Saga<Input>,
+  input: NoInfer<Input>,
+): Promise<Result.Result<void, SagaError>> {
+  return await tracer.startActiveSpan(
     "sagaz.run",
     {
       attributes: { "sagaz.saga.id": saga.id },
     },
-    async (span) => {
+    async (span): Promise<Result.Result<void, SagaError>> => {
       try {
         const results = new Map<StepRef, unknown>()
 
@@ -92,7 +102,8 @@ export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): 
         const duplicatedStepIds = stepIds.filter((value, i) => stepIds.indexOf(value) !== i)
 
         if (duplicatedStepIds.length > 0) {
-          throw new Error(`Duplicated step ids: ${duplicatedStepIds.join(", ")}`)
+          return Result.fail(new DuplicatedStepIdsError({ stepIds: duplicatedStepIds }))
+          // throw new Error(`Duplicated step ids: ${duplicatedStepIds.join(", ")}`)
         }
 
         const dag = new DAG<Step<string, Input, unknown>>()
@@ -105,18 +116,20 @@ export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): 
         for (const step of saga.steps) {
           dag.addNode(step)
 
-          step.dependsOn.forEach((dependency) => {
+          for (const dependency of step.dependsOn) {
             if (!isRegistered(dependency)) {
-              throw new Error(`Dependency is not registered in the saga: ${dependency.id}`)
+              return Result.fail(new MissingDependencyError({ id: dependency.id }))
+              // throw new Error(`Dependency is not registered in the saga: ${dependency.id}`)
             }
 
             dag.addEdge(dependency, step)
-          })
+          }
         }
 
         const sortResult = dag.topologicalSort()
         if (Result.isFailure(sortResult)) {
-          throw sortResult
+          return Result.fail(new StepCycleDetectedError())
+          // throw sortResult
         }
 
         for (const orderedStep of sortResult.value) {
@@ -150,7 +163,12 @@ export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): 
               }
             }
 
-            throw error
+            return Result.fail(
+              new StepExecutionError({
+                cause: error,
+              }),
+            )
+            // throw error
           }
         }
       } catch (error) {
@@ -164,6 +182,8 @@ export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): 
       } finally {
         span.end()
       }
+
+      return Result.succeed()
     },
   )
 }

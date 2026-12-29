@@ -146,11 +146,13 @@ describe("Saga", () => {
 
     // Act
 
-    const run = runSaga(saga, undefined)
+    const result = await runSaga(saga, undefined)
 
     // Assert
 
-    await expect(run).rejects.toThrow()
+    expect(result).toBeFailure((error) => {
+      expect(error.message).toBe("A dependency passed to a Step is not registered")
+    })
     expect(execute).not.toHaveBeenCalled()
   })
 
@@ -162,16 +164,17 @@ describe("Saga", () => {
     const first = defineStep({ id: "reserveStock", dependsOn: [], execute })
     const second = defineStep({ id: "reserveStock", dependsOn: [], execute })
 
+    const saga = defineSaga({ id: "checkout", steps: [first, second] })
+
     // Act
 
-    const run = async () => {
-      const saga = defineSaga({ id: "checkout", steps: [first, second] })
-      await runSaga(saga, undefined)
-    }
+    const result = await runSaga(saga, undefined)
 
     // Assert
 
-    await expect(run()).rejects.toThrow()
+    expect(result).toBeFailure((error) => {
+      expect(error.message).toBe("Duplicated step ids passed to Saga")
+    })
     expect(execute).not.toHaveBeenCalled()
   })
 
@@ -298,11 +301,14 @@ describe("Saga", () => {
 
     // Act
 
-    const run = runSaga(saga, undefined)
+    const result = await runSaga(saga, undefined)
 
     // Assert
 
-    await expect(run).rejects.toBe(failure)
+    expect(result).toBeFailure((error) => {
+      expect(error.message).toBe("An error ocurred while executing a step")
+      expect(error.cause).toBe(failure)
+    })
     expect(compensated).toEqual([
       { action: "refundPayment", output: "charge-42" },
       { action: "releaseStock", output: "reservation-42" },
@@ -349,11 +355,13 @@ describe("Saga", () => {
 
     // Act
 
-    const run = runSaga(saga, undefined)
+    const result = await runSaga(saga, undefined)
 
     // Assert
 
-    await expect(run).rejects.toThrow()
+    expect(result).toBeFailure((error) => {
+      expect(error.message).toBe("An error ocurred while executing a step")
+    })
     expect(attempts).toEqual(["refundPayment", "releaseStock"])
   })
 })

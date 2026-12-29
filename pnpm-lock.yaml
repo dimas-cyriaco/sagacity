@@ -210,6 +210,9 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 3.2.0
         version: 3.2.0(@opentelemetry/api@1.10.0)
+      '@praha/byethrow-testing':
+        specifier: ^0.13.0
+        version: 0.13.0(@praha/byethrow@0.13.0(typescript@7.0.2))
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.11
@@ -569,6 +572,11 @@ packages:
 
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
+
+  '@praha/byethrow-testing@0.13.0':
+    resolution: {integrity: sha512-VlkbqEbX5QFCurzXj0+5sJL7DtPfAy00NPAs2g7KCPauu5T2gffbv6iba0eRjVFdP7Nkw/xtptJWBgkT1RPMLA==}
+    peerDependencies:
+      '@praha/byethrow': 0.13.0
 
   '@praha/byethrow@0.13.0':
     resolution: {integrity: sha512-YbmTlWzvtwiaK1ZhUOzXleJFju6XvBILxkL3AmvHona7zalABaQsPIGwc6YkugirpwG3n4Sc2iKGSwnTEv/hsQ==}
@@ -1540,6 +1548,10 @@ snapshots:
   '@oxlint/plugins@1.93.0': {}
 
   '@polka/url@1.0.0-next.29': {}
+
+  '@praha/byethrow-testing@0.13.0(@praha/byethrow@0.13.0(typescript@7.0.2))':
+    dependencies:
+      '@praha/byethrow': 0.13.0(typescript@7.0.2)
 
   '@praha/byethrow@0.13.0(typescript@7.0.2)':
     dependencies:

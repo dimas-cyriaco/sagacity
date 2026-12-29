@@ -59,11 +59,14 @@ it("propagates the Run span to Steps and records execution and compensation fail
 
     // Act
 
-    const run = runSaga(saga, undefined)
+    const result = await runSaga(saga, undefined)
 
     // Assert
 
-    await expect(run).rejects.toBe(failure)
+    expect(result).toBeFailure((error) => {
+      expect(error.message).toBe("An error ocurred while executing a step")
+      expect(error.cause).toBe(failure)
+    })
     expect(attempts).toEqual(["refundPayment", "releaseStock"])
 
     const spans = exporter.getFinishedSpans()
