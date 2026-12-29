@@ -103,7 +103,6 @@ export async function runSaga<Input>(
 
         if (duplicatedStepIds.length > 0) {
           return Result.fail(new DuplicatedStepIdsError({ stepIds: duplicatedStepIds }))
-          // throw new Error(`Duplicated step ids: ${duplicatedStepIds.join(", ")}`)
         }
 
         const dag = new DAG<Step<string, Input, unknown>>()
@@ -119,7 +118,6 @@ export async function runSaga<Input>(
           for (const dependency of step.dependsOn) {
             if (!isRegistered(dependency)) {
               return Result.fail(new MissingDependencyError({ id: dependency.id }))
-              // throw new Error(`Dependency is not registered in the saga: ${dependency.id}`)
             }
 
             dag.addEdge(dependency, step)
@@ -129,7 +127,6 @@ export async function runSaga<Input>(
         const sortResult = dag.topologicalSort()
         if (Result.isFailure(sortResult)) {
           return Result.fail(new StepCycleDetectedError())
-          // throw sortResult
         }
 
         for (const orderedStep of sortResult.value) {
@@ -168,7 +165,6 @@ export async function runSaga<Input>(
                 cause: error,
               }),
             )
-            // throw error
           }
         }
       } catch (error) {
