@@ -1,3 +1,4 @@
+import { Result } from "@praha/byethrow"
 import { describe, expect, it } from "vite-plus/test"
 
 import { node } from "../tests/helpers.ts"
@@ -22,7 +23,7 @@ describe("DAG", () => {
 
     // Act
 
-    const ordered = dag.topologicalSort()
+    const ordered = Result.unwrap(dag.topologicalSort())
 
     // Assert
 
@@ -42,7 +43,7 @@ describe("DAG", () => {
 
     // Act
 
-    const ordered = dag.topologicalSort()
+    const ordered = Result.unwrap(dag.topologicalSort())
 
     // Assert
 
@@ -54,7 +55,7 @@ describe("DAG", () => {
     expect(ids.indexOf("C")).toBeLessThan(ids.indexOf("D"))
   })
 
-  it("topologicalSort throws when the graph contains a cycle", () => {
+  it("topologicalSort returns failure when the graph contains a cycle", () => {
     // Arrange
 
     const node = (id: string) => ({ id })
@@ -68,14 +69,14 @@ describe("DAG", () => {
 
     // Act
 
-    const sort = () => dag.topologicalSort()
+    const result = dag.topologicalSort()
 
     // Assert
 
-    expect(sort).toThrow()
+    expect(Result.isFailure(result)).toBeTruthy()
   })
 
-  it("topologicalSort throws when a node has an edge to itself", () => {
+  it("topologicalSort returns a failure when a node has an edge to itself", () => {
     // Arrange
 
     const dag = new DAG()
@@ -86,10 +87,10 @@ describe("DAG", () => {
 
     // Act
 
-    const sort = () => dag.topologicalSort()
+    const result = dag.topologicalSort()
 
     // Assert
 
-    expect(sort).toThrow()
+    expect(Result.isFailure(result)).toBeTruthy()
   })
 })

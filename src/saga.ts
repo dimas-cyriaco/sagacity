@@ -1,4 +1,5 @@
 import { SpanStatusCode } from "@opentelemetry/api"
+import { Result } from "@praha/byethrow"
 
 import { DAG } from "./dag.ts"
 import { tracer } from "./instrumentation.ts"
@@ -113,7 +114,12 @@ export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): 
           })
         }
 
-        for (const orderedStep of dag.topologicalSort()) {
+        const sortResult = dag.topologicalSort()
+        if (Result.isFailure(sortResult)) {
+          throw sortResult
+        }
+
+        for (const orderedStep of sortResult.value) {
           try {
             const output = await orderedStep[executeStep](input, results)
             results.set(orderedStep, output)

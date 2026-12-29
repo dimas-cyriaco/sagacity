@@ -1,5 +1,13 @@
+import { Result } from "@praha/byethrow"
+import { ErrorFactory } from "@praha/error-factory"
+
 type NodeId = string
 type AdjacencyEntry<Node> = { node: Node; outgoingIds: NodeId[] }
+
+class DAGCycleDetectedError extends ErrorFactory({
+  name: "DAGCycleDetectedError",
+  message: "Invalid input provided",
+}) {}
 
 export class DAG<Node extends { id: NodeId }> {
   private adjacencyList: Map<NodeId, AdjacencyEntry<Node>>
@@ -35,16 +43,19 @@ export class DAG<Node extends { id: NodeId }> {
    *
    * @throws {Error} If the graph contains a cycle.
    */
-  public topologicalSort(): Node[] {
+  public topologicalSort(): Result.Result<Node[], DAGCycleDetectedError> {
     let sorted: Node[] = []
     let visited = new Set<NodeId>()
     let path = new Set<NodeId>()
 
-    this.adjacencyList.forEach((value) => {
-      this.depthFirstSearch(value, sorted, visited, path)
-    })
+    for (let [_, value] of this.adjacencyList) {
+      const result = this.depthFirstSearch(value, sorted, visited, path)
+      if (Result.isFailure(result)) {
+        return result
+      }
+    }
 
-    return sorted.reverse()
+    return Result.succeed(sorted.reverse())
   }
 
   private depthFirstSearch(
@@ -52,28 +63,33 @@ export class DAG<Node extends { id: NodeId }> {
     sorted: Node[],
     visited: Set<NodeId>,
     path: Set<NodeId>,
-  ): void {
+  ): Result.Result<void, DAGCycleDetectedError> {
     if (path.has(current.node.id)) {
-      throw new Error("Cycle detected.")
+      return Result.fail(new DAGCycleDetectedError())
     }
 
     if (visited.has(current.node.id)) {
-      return
+      return Result.succeed()
     }
 
     visited.add(current.node.id)
     path.add(current.node.id)
 
-    current.outgoingIds.forEach((neighborId) => {
+    for (let neighborId of current.outgoingIds) {
       const neighborEntry = this.adjacencyList.get(neighborId)
       if (!neighborEntry) {
-        return
+        continue
       }
 
-      this.depthFirstSearch(neighborEntry, sorted, visited, path)
-    })
+      const result = this.depthFirstSearch(neighborEntry, sorted, visited, path)
+      if (Result.isFailure(result)) {
+        return result
+      }
+    }
 
     path.delete(current.node.id)
     sorted.push(current.node)
+
+    return Result.succeed()
   }
 }
