@@ -1,4 +1,7 @@
+import { SpanStatusCode } from "@opentelemetry/api"
+
 import { DAG } from "./dag.ts"
+import { tracer } from "./instrumentation.ts"
 
 const executeStep = Symbol("executeStep")
 const compensateStep = Symbol("compensateStep")
@@ -75,48 +78,86 @@ export function defineSaga<Input>({ id, steps }: Saga<Input>): Saga<Input> {
 }
 
 export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): Promise<void> {
-  const results = new Map<StepRef, unknown>()
-
-  const stepIds = saga.steps.map((s) => s.id)
-  const duplicatedStepIds = stepIds.filter((value, i) => stepIds.indexOf(value) !== i)
-
-  if (duplicatedStepIds.length > 0) {
-    throw new Error(`Duplicated step ids: ${duplicatedStepIds.join(", ")}`)
-  }
-
-  const dag = new DAG<Step<string, Input, unknown>>()
-
-  type RunnableStep = Saga<Input>["steps"][number]
-
-  const registered: ReadonlySet<StepRef> = new Set(saga.steps)
-  const isRegistered = (step: StepRef): step is RunnableStep => registered.has(step)
-
-  for (const step of saga.steps) {
-    dag.addNode(step)
-
-    step.dependsOn.forEach((dependency) => {
-      if (!isRegistered(dependency)) {
-        throw new Error(`Dependency is not registered in the saga: ${dependency.id}`)
-      }
-
-      dag.addEdge(dependency, step)
-    })
-  }
-
-  try {
-    for (const orderedStep of dag.topologicalSort()) {
-      const output = await orderedStep[executeStep](input, results)
-      results.set(orderedStep, output)
-    }
-  } catch (error) {
-    for (const [step, result] of [...results.entries()].reverse()) {
+  await tracer.startActiveSpan(
+    "sagaz.run",
+    {
+      attributes: { "sagaz.saga.id": saga.id },
+    },
+    async (span) => {
       try {
-        await step[compensateStep](result)
-      } catch (error) {
-        console.error(`Failing compensating step ${step.id}`, error)
-      }
-    }
+        const results = new Map<StepRef, unknown>()
 
-    throw error
-  }
+        const stepIds = saga.steps.map((s) => s.id)
+        const duplicatedStepIds = stepIds.filter((value, i) => stepIds.indexOf(value) !== i)
+
+        if (duplicatedStepIds.length > 0) {
+          throw new Error(`Duplicated step ids: ${duplicatedStepIds.join(", ")}`)
+        }
+
+        const dag = new DAG<Step<string, Input, unknown>>()
+
+        type RunnableStep = Saga<Input>["steps"][number]
+
+        const registered: ReadonlySet<StepRef> = new Set(saga.steps)
+        const isRegistered = (step: StepRef): step is RunnableStep => registered.has(step)
+
+        for (const step of saga.steps) {
+          dag.addNode(step)
+
+          step.dependsOn.forEach((dependency) => {
+            if (!isRegistered(dependency)) {
+              throw new Error(`Dependency is not registered in the saga: ${dependency.id}`)
+            }
+
+            dag.addEdge(dependency, step)
+          })
+        }
+
+        for (const orderedStep of dag.topologicalSort()) {
+          try {
+            const output = await orderedStep[executeStep](input, results)
+            results.set(orderedStep, output)
+          } catch (error) {
+            span.addEvent("sagaz.step.failed", {
+              "sagaz.step.id": orderedStep.id,
+              "exception.message":
+                error instanceof Error
+                  ? error.message
+                  : typeof error === "string"
+                    ? error
+                    : undefined,
+            })
+
+            for (const [step, result] of [...results.entries()].reverse()) {
+              try {
+                await step[compensateStep](result)
+              } catch (error) {
+                span.addEvent("sagaz.compensation.failed", {
+                  "sagaz.step.id": step.id,
+                  "exception.message":
+                    error instanceof Error
+                      ? error.message
+                      : typeof error === "string"
+                        ? error
+                        : undefined,
+                })
+              }
+            }
+
+            throw error
+          }
+        }
+      } catch (error) {
+        span.setStatus({ code: SpanStatusCode.ERROR })
+
+        if (error instanceof Error) {
+          span.recordException(error)
+        }
+
+        throw error
+      } finally {
+        span.end()
+      }
+    },
+  )
 }
