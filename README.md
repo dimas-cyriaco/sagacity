@@ -44,9 +44,9 @@ Each Step is its own value. `dependsOn` references the step **values**, which is
 what makes `deps` typed and catches dependency cycles at compile time.
 
 ```ts
-import { defineStep, defineSaga } from "sagaz";
+import { defineStep, defineSaga } from "sagaz"
 
-type OrderInput = { orderId: string };
+type OrderInput = { orderId: string }
 
 export const reserveStock = defineStep({
   id: "reserveStock",
@@ -55,41 +55,41 @@ export const reserveStock = defineStep({
   compensate: (input: OrderInput, _deps, output) => {
     /* release output.reservationId */
   },
-});
+})
 
 export const charge = defineStep({
   id: "charge",
   dependsOn: [reserveStock], // the value, not the string
   execute: (input: OrderInput, deps) => {
-    deps.reserveStock.reservationId; // ✅ typed from reserveStock's output
-    return { chargeId: "…" };
+    deps.reserveStock.reservationId // ✅ typed from reserveStock's output
+    return { chargeId: "…" }
   },
   compensate: (input, deps, output) => {
     /* refund output.chargeId */
   },
-});
+})
 
 export const orderCheckout = defineSaga<OrderInput>({
   id: "order-checkout",
   steps: [reserveStock, charge],
-});
+})
 ```
 
 ### Run it
 
 ```ts
-import { createSagaz } from "sagaz";
+import { createSagaz } from "sagaz"
 
-const sagaz = createSagaz({ connection: { url: "redis://localhost:6379" } });
+const sagaz = createSagaz({ connection: { url: "redis://localhost:6379" } })
 
 // producer — enqueue and return immediately
-const { runId } = await sagaz.startRun(orderCheckout, { orderId: "o1" });
+const { runId } = await sagaz.startRun(orderCheckout, { orderId: "o1" })
 
 // worker — its own process, bound to one Saga
-const worker = sagaz.createWorker(orderCheckout, { concurrency: 10 });
+const worker = sagaz.createWorker(orderCheckout, { concurrency: 10 })
 
 // observe — status read
-const run = await sagaz.getRun(runId);
+const run = await sagaz.getRun(runId)
 // { status: 'running', steps: [{ id: 'reserveStock', status: 'succeeded' }, …] }
 ```
 
@@ -100,8 +100,8 @@ fires the moment its own dependencies finish.
 ### Testing without Redis
 
 ```ts
-import { createSagaz } from "sagaz";
-import { InMemoryTransport, InMemoryStateStore } from "sagaz/testing";
+import { createSagaz } from "sagaz"
+import { InMemoryTransport, InMemoryStateStore } from "sagaz/testing"
 ```
 
 The in-memory fakes let you unit-test sagas with no external services.
