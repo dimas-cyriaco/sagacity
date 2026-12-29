@@ -115,4 +115,145 @@ describe("Saga", () => {
       reserveStock: "reservation-42",
     })
   })
+
+  it("rejects an unlisted dependency before executing any step", async () => {
+    // Arrange
+
+    const execute = vi.fn()
+
+    const recordOrder = defineStep({
+      id: "recordOrder",
+      dependsOn: [],
+      execute,
+    })
+
+    const reserveStock = defineStep({
+      id: "reserveStock",
+      dependsOn: [],
+      execute,
+    })
+
+    const charge = defineStep({
+      id: "charge",
+      dependsOn: [reserveStock],
+      execute,
+    })
+
+    const saga = defineSaga({
+      id: "checkout",
+      steps: [recordOrder, charge],
+    })
+
+    // Act
+
+    const run = runSaga(saga, undefined)
+
+    // Assert
+
+    await expect(run).rejects.toThrow()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it("rejects two steps with the same ID before executing either", async () => {
+    // Arrange
+
+    const execute = vi.fn()
+
+    const first = defineStep({ id: "reserveStock", dependsOn: [], execute })
+    const second = defineStep({ id: "reserveStock", dependsOn: [], execute })
+
+    // Act
+
+    const run = async () => {
+      const saga = defineSaga({ id: "checkout", steps: [first, second] })
+      await runSaga(saga, undefined)
+    }
+
+    // Assert
+
+    await expect(run()).rejects.toThrow()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it("runs dependent steps that require different fields of the saga input", async () => {
+    // Arrange
+
+    const onCharge = vi.fn()
+
+    const reserveStock = defineStep({
+      id: "reserveStock",
+      dependsOn: [],
+      execute: ({ sku }: { sku: string }) => `reservation:${sku}`,
+    })
+
+    const charge = defineStep({
+      id: "charge",
+      dependsOn: [reserveStock],
+      execute: ({ orderId }: { orderId: string }, deps) => {
+        onCharge(orderId, deps.reserveStock)
+      },
+    })
+
+    const saga = defineSaga<{ sku: string; orderId: string }>({
+      id: "checkout",
+      steps: [charge, reserveStock],
+    })
+
+    // Act
+
+    await runSaga(saga, { sku: "sku-42", orderId: "order-1" })
+
+    // Assert
+
+    expect(onCharge).toHaveBeenCalledWith("order-1", "reservation:sku-42")
+  })
+
+  it("reuses the same dependency in sagas with different input shapes", async () => {
+    // Arrange
+
+    const onCharge = vi.fn()
+    const onShipReplacement = vi.fn()
+
+    const reserveStock = defineStep({
+      id: "reserveStock",
+      dependsOn: [],
+      execute: ({ sku }: { sku: string }) => `reservation:${sku}`,
+    })
+
+    const charge = defineStep({
+      id: "charge",
+      dependsOn: [reserveStock],
+      execute: ({ orderId }: { orderId: string }, deps) => {
+        onCharge(orderId, deps.reserveStock)
+      },
+    })
+
+    const shipReplacement = defineStep({
+      id: "shipReplacement",
+      dependsOn: [reserveStock],
+      execute: ({ returnId }: { returnId: string }, deps) => {
+        onShipReplacement(returnId, deps.reserveStock)
+      },
+    })
+
+    const checkout = defineSaga<{ sku: string; orderId: string }>({
+      id: "checkout",
+      steps: [reserveStock, charge],
+    })
+
+    const replacement = defineSaga<{ sku: string; returnId: string }>({
+      id: "replacement",
+      steps: [reserveStock, shipReplacement],
+    })
+
+    // Act
+
+    await runSaga(checkout, { sku: "sku-42", orderId: "order-1" })
+    await runSaga(replacement, { sku: "sku-99", returnId: "return-1" })
+
+    // Assert
+
+    expect(onCharge).toHaveBeenCalledWith("order-1", "reservation:sku-42")
+    expect(onShipReplacement).toHaveBeenCalledWith("return-1", "reservation:sku-99")
+  })
 })

@@ -1,3 +1,5 @@
+import { DAG } from "./dag.ts"
+
 const executeStep = Symbol("executeStep")
 
 type StepRef = Step<string, never, unknown>
@@ -64,53 +66,34 @@ export function defineSaga<Input>({ id, steps }: Saga<Input>): Saga<Input> {
 export async function runSaga<Input>(saga: Saga<Input>, input: NoInfer<Input>): Promise<void> {
   const results = new Map<StepRef, unknown>()
 
-  for (const step of saga.steps) {
-    const output = await step[executeStep](input, results)
+  const stepIds = saga.steps.map((s) => s.id)
+  const duplicatedStepIds = stepIds.filter((value, i) => stepIds.indexOf(value) !== i)
 
-    results.set(step, output)
+  if (duplicatedStepIds.length > 0) {
+    throw new Error(`Duplicated step ids: ${duplicatedStepIds.join(", ")}`)
+  }
+
+  const dag = new DAG<Step<string, Input, unknown>>()
+
+  type RunnableStep = Saga<Input>["steps"][number]
+
+  const registered: ReadonlySet<StepRef> = new Set(saga.steps)
+  const isRegistered = (step: StepRef): step is RunnableStep => registered.has(step)
+
+  for (const step of saga.steps) {
+    dag.addNode(step)
+
+    step.dependsOn.forEach((dependency) => {
+      if (!isRegistered(dependency)) {
+        throw new Error(`Dependency is not registered in the saga: ${dependency.id}`)
+      }
+
+      dag.addEdge(dependency, step)
+    })
+  }
+
+  for (const orderedStep of dag.topologicalSort()) {
+    const output = await orderedStep[executeStep](input, results)
+    results.set(orderedStep, output)
   }
 }
-
-// type JSONPrimitive = string | number | boolean | null | undefined;
-// type JSONValue = JSONPrimitive | JSONValue[] | { [key: string]: JSONValue };
-
-// export type Step<T> = {
-//   dependencies?: Dependencies<T>;
-//   execute: (input: T, results: any) => unknown;
-// };
-
-// export type Dependencies<T> = Record<string, Step<T>>;
-//
-// export const createSaga = <T extends JSONValue | void = void>() => {
-//   const steps: Step<T>[] = [];
-//
-//   return {
-//     step: (deps: Dependencies<T>, execute: Step<T>["execute"]) => {
-//       const step = {
-//         dependencies: deps,
-//         execute,
-//       };
-//       steps.push(step);
-//       return step;
-//     },
-//     run: async (input: T): Promise<void> => {
-//       const results = new Map<Step<T>, unknown>();
-//
-//       for (let step of [...steps]) {
-//         const dependencyResults = Object.fromEntries(
-//           Object.entries(step.dependencies || {}).map(
-//             ([key, dependencyStep]) => {
-//               const result = results.get(dependencyStep);
-//
-//               return [key, result];
-//             },
-//           ),
-//         );
-//
-//         const result = await step.execute(input, dependencyResults);
-//
-//         results.set(step, result);
-//       }
-//     },
-//   };
-// };
