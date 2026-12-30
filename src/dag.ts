@@ -9,7 +9,8 @@ type AdjacencyEntry<Node> = { node: Node; outgoingIds: NodeId[] }
 
 class DAGCycleDetectedError extends ErrorFactory({
   name: "DAGCycleDetectedError",
-  message: "Invalid input provided",
+  message: ({ path }) => `Cycle detected: ${path.join(", ")}`,
+  fields: ErrorFactory.fields<{ path: string[] }>(),
 }) {}
 
 export class DAG<Node extends { id: NodeId }> {
@@ -68,7 +69,7 @@ export class DAG<Node extends { id: NodeId }> {
     path: Set<NodeId>,
   ): Result.Result<void, DAGCycleDetectedError> {
     if (path.has(current.node.id)) {
-      return Result.fail(new DAGCycleDetectedError())
+      return Result.fail(new DAGCycleDetectedError({ path: [...path, current.node.id] }))
     }
 
     if (visited.has(current.node.id)) {
