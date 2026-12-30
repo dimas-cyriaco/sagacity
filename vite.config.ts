@@ -1,3 +1,4 @@
+import byethrow from "@praha/byethrow-oxlint"
 import { defineConfig } from "vite-plus"
 
 export default defineConfig({
@@ -17,6 +18,7 @@ export default defineConfig({
     exports: true,
   },
   lint: {
+    extends: [byethrow.recommended],
     options: {
       typeAware: true,
       typeCheck: true,

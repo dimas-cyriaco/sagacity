@@ -1,36 +1,95 @@
-import { context, trace } from "@opentelemetry/api"
+import { context, SpanStatusCode, trace } from "@opentelemetry/api"
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks"
 import { TracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace"
-import { expect, it } from "vite-plus/test"
+import { afterAll, beforeAll, beforeEach, expect, it } from "vite-plus/test"
 
 import { defineStep, defineSaga, runSaga } from "./saga.ts"
 
-it("propagates the Run span to Steps and records execution and compensation failures", async () => {
+const exporter = new InMemorySpanExporter()
+const provider = new TracerProvider({
+  spanProcessors: [new SimpleSpanProcessor({ exporter })],
+})
+
+beforeAll(() => {
+  trace.setGlobalTracerProvider(provider)
+  context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
+})
+
+beforeEach(() => {
+  exporter.reset()
+})
+
+afterAll(async () => {
+  context.disable()
+  trace.disable()
+  await provider.shutdown()
+})
+
+it("propagates the Run span to an async Step", async () => {
   // Arrange
 
-  const exporter = new InMemorySpanExporter()
-  const provider = new TracerProvider({
-    spanProcessors: [new SimpleSpanProcessor({ exporter })],
-  })
-  const contextManager = new AsyncLocalStorageContextManager().enable()
-  const attempts: string[] = []
-  const failure = new Error("Timeout")
-
-  const reserveStock = defineStep({
-    id: "reserveStock",
+  const ship = defineStep({
+    id: "ship",
     dependsOn: [],
-    execute: () => "reservation-42",
-    compensate: async () => {
-      attempts.push("releaseStock")
+    execute: async () => {
+      await Promise.resolve()
+      provider.getTracer("sagaz.test").startSpan("test.ship").end()
     },
   })
 
+  const saga = defineSaga({ id: "checkout", steps: [ship] })
+
+  // Act
+
+  await runSaga(saga, undefined)
+
+  // Assert
+
+  const spans = exporter.getFinishedSpans()
+
+  expect(spans).toHaveSpan("test.ship", {
+    parent: "sagaz.run",
+  })
+})
+
+it("records a Step failure on the Run span", async () => {
+  // Arrange
+
+  const ship = defineStep({
+    id: "ship",
+    dependsOn: [],
+    execute: () => {
+      throw new Error("Timeout")
+    },
+  })
+
+  const saga = defineSaga({ id: "checkout", steps: [ship] })
+
+  // Act
+
+  await runSaga(saga, undefined)
+
+  // Assert
+
+  const spans = exporter.getFinishedSpans()
+
+  expect(spans).toHaveSpan("sagaz.run", {
+    status: SpanStatusCode.ERROR,
+    events: [
+      { name: "exception", attributes: { "exception.message": "Timeout" } },
+      { name: "sagaz.step.failed", attributes: { "sagaz.step.id": "ship" } },
+    ],
+  })
+})
+
+it("records a compensation failure on the Run span", async () => {
+  // Arrange
+
   const charge = defineStep({
     id: "charge",
-    dependsOn: [reserveStock],
+    dependsOn: [],
     execute: () => "charge-42",
     compensate: async () => {
-      attempts.push("refundPayment")
       throw new Error("Refund unavailable")
     },
   })
@@ -38,57 +97,69 @@ it("propagates the Run span to Steps and records execution and compensation fail
   const ship = defineStep({
     id: "ship",
     dependsOn: [charge],
-    execute: async () => {
-      await Promise.resolve()
-      provider.getTracer("sagaz.test").startSpan("test.ship").end()
-      throw failure
+    execute: () => {
+      throw new Error("Timeout")
     },
   })
 
-  const saga = defineSaga({
-    id: "checkout",
-    steps: [reserveStock, charge, ship],
+  const saga = defineSaga({ id: "checkout", steps: [charge, ship] })
+
+  // Act
+
+  await runSaga(saga, undefined)
+
+  // Assert
+
+  const spans = exporter.getFinishedSpans()
+
+  expect(spans).toHaveSpan("sagaz.run", {
+    events: [
+      {
+        name: "sagaz.compensation.failed",
+        attributes: {
+          "sagaz.step.id": "charge",
+          "exception.message": "Refund unavailable",
+        },
+      },
+    ],
+  })
+})
+
+it("records a Saga definition failure on the Run span", async () => {
+  // Arrange
+
+  const reserveStock = defineStep({
+    id: "reserveStock",
+    dependsOn: [],
+    execute: () => "reservation-42",
   })
 
-  const providerRegistered = trace.setGlobalTracerProvider(provider)
-  const contextRegistered = context.setGlobalContextManager(contextManager)
+  const charge = defineStep({
+    id: "charge",
+    dependsOn: [reserveStock],
+    execute: () => "charge-42",
+  })
 
-  try {
-    expect(providerRegistered).toBe(true)
-    expect(contextRegistered).toBe(true)
+  const saga = defineSaga({ id: "checkout", steps: [charge] })
 
-    // Act
+  // Act
 
-    const result = await runSaga(saga, undefined)
+  await runSaga(saga, undefined)
 
-    // Assert
+  // Assert
 
-    expect(result).toBeFailure((error) => {
-      expect(error.message).toBe("An error ocurred while executing a step")
-      expect(error.cause).toBe(failure)
-    })
-    expect(attempts).toEqual(["refundPayment", "releaseStock"])
+  const spans = exporter.getFinishedSpans()
 
-    const spans = exporter.getFinishedSpans()
-    const runSpan = spans.find(({ name }) => name === "sagaz.run")
-    const shipSpan = spans.find(({ name }) => name === "test.ship")
-
-    expect(shipSpan?.parentSpanContext).toMatchObject({
-      spanId: runSpan?.spanContext().spanId,
-    })
-
-    expect(runSpan?.events.find(({ name }) => name === "sagaz.step.failed")).toMatchObject({
-      attributes: { "sagaz.step.id": "ship" },
-    })
-    expect(runSpan?.events.find(({ name }) => name === "sagaz.compensation.failed")).toMatchObject({
-      attributes: {
-        "sagaz.step.id": "charge",
-        "exception.message": "Refund unavailable",
+  expect(spans).toHaveSpan("sagaz.run", {
+    status: SpanStatusCode.ERROR,
+    events: [
+      {
+        name: "exception",
+        attributes: {
+          "exception.message":
+            "The 'reserveStock' dependency passed to the 'charge' step is not registered",
+        },
       },
-    })
-  } finally {
-    context.disable()
-    trace.disable()
-    await provider.shutdown()
-  }
+    ],
+  })
 })
