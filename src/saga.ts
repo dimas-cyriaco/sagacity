@@ -138,9 +138,11 @@ export async function runSaga<Input>(
 
       const sortResult = dag.topologicalSort()
       if (Result.isFailure(sortResult)) {
-        markSpanFailed(span, sortResult.error)
+        const cause = new StepCycleDetectedError()
 
-        return Result.fail(new StepCycleDetectedError())
+        markSpanFailed(span, cause)
+
+        return Result.fail(cause)
       }
 
       const executionResults = await Result.sequence(sortResult.value, async (orderedStep) => {
@@ -160,8 +162,6 @@ export async function runSaga<Input>(
       })
 
       if (Result.isFailure(executionResults)) {
-        markSpanFailed(span, executionResults.error)
-
         return executionResults
       }
 
@@ -170,9 +170,10 @@ export async function runSaga<Input>(
   )
 }
 
-function markSpanFailed(span: Span, error: Error) {
+function markSpanFailed(span: Span, error: Error, stepId?: string) {
   span.setStatus({ code: SpanStatusCode.ERROR })
-  span.recordException(error.cause instanceof Error ? error.cause : error)
+  span.setAttribute("error.type", error.name)
+  span.setAttribute("sagaz.failed_step.id", stepId)
 }
 
 async function executeStep<Input>(
@@ -187,10 +188,7 @@ async function executeStep<Input>(
   if (Result.isFailure(stepResult)) {
     const error = stepResult.error.cause
 
-    span.addEvent("sagaz.step.failed", {
-      "sagaz.step.id": orderedStep.id,
-      "exception.message": errorToString(error),
-    })
+    markSpanFailed(span, stepResult.error, orderedStep.id)
 
     return Result.fail(
       new StepExecutionError({
