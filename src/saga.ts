@@ -1,10 +1,9 @@
-import { SpanStatusCode } from "@opentelemetry/api"
+import { SpanStatusCode, type Span } from "@opentelemetry/api"
 import { Result } from "@praha/byethrow"
 
 import { DAG } from "./dag.ts"
 import {
   DuplicatedStepIdsError,
-  MissingDependencyError,
   MissingDependencyOutputError,
   StepCycleDetectedError,
   StepExecutionError,
@@ -14,20 +13,22 @@ import {
 import { tracer } from "./instrumentation.ts"
 import { errorToString } from "./utils.ts"
 
-const executeStep = Symbol("executeStep")
-const compensateStep = Symbol("compensateStep")
+const executeStepSymbol = Symbol("executeStep")
+const compensateStepSymbol = Symbol("compensateStep")
 
-type StepRef = Step<string, never, unknown>
-type Results = ReadonlyMap<StepRef, unknown>
+export type StepRef = Step<string, never, unknown>
+export type Outputs = ReadonlyMap<StepRef, unknown>
 
 export type Step<Id extends string, Input, Output> = {
   readonly id: Id
   readonly dependsOn: readonly StepRef[]
-  readonly [executeStep]: (
+  readonly [executeStepSymbol]: (
     input: Input,
-    results: Results,
+    outputs: Outputs,
   ) => Promise<Result.Result<Output, SagaExecutionError>>
-  readonly [compensateStep]: (output: unknown) => Promise<void>
+  readonly [compensateStepSymbol]: (
+    output: unknown,
+  ) => Promise<Result.Result<void, SagaExecutionError>>
 }
 
 type OutputOf<S> = S extends Step<string, never, infer Output> ? Output : never
@@ -58,32 +59,38 @@ export function defineStep<
     id,
     dependsOn: dependencies,
 
-    async [executeStep](input, results) {
+    async [executeStepSymbol](input, stepOutputs) {
       const dependencyOutputMappingResult = Result.sequence(dependencies, (dependency) => {
-        if (!results.has(dependency)) {
+        if (!stepOutputs.has(dependency)) {
           return Result.fail(new MissingDependencyOutputError())
         }
 
-        return Result.succeed([dependency.id, results.get(dependency)] as const)
+        return Result.succeed([dependency.id, stepOutputs.get(dependency)] as const)
       })
 
       if (Result.isFailure(dependencyOutputMappingResult)) {
         return dependencyOutputMappingResult
       }
 
-      const deps = Object.fromEntries(dependencyOutputMappingResult.value) as DependencyOutputs<D>
+      const dependencyOutputs = Object.fromEntries(
+        dependencyOutputMappingResult.value,
+      ) as DependencyOutputs<D>
 
       return Result.try({
-        try: async () => execute(input, deps),
+        try: async () => execute(input, dependencyOutputs),
         catch: (cause) => new StepExecutionError({ cause }),
       })
     },
-    async [compensateStep](output: unknown) {
+    async [compensateStepSymbol](output: unknown) {
       if (!compensate) {
-        return
+        return Result.succeed()
       }
 
-      return compensate(output as Awaited<Output>)
+      // return compensate(output as Awaited<Output>)
+      return Result.try({
+        try: async () => compensate(output as Awaited<Output>),
+        catch: (cause) => new StepExecutionError({ cause }),
+      })
     },
   }
 
@@ -103,90 +110,105 @@ export async function runSaga<Input>(
   saga: Saga<Input>,
   input: NoInfer<Input>,
 ): Promise<Result.Result<void, SagaDefinitionError>> {
-  return await tracer.startActiveSpan(
+  return await tracer.withActiveSpan(
     "sagaz.run",
     {
       attributes: { "sagaz.saga.id": saga.id },
     },
     async (span): Promise<Result.Result<void, SagaDefinitionError>> => {
-      try {
-        const results = new Map<StepRef, unknown>()
+      const stepOutputs = new Map<StepRef, unknown>()
 
-        const stepIds = saga.steps.map((s) => s.id)
-        const duplicatedStepIds = stepIds.filter((value, i) => stepIds.indexOf(value) !== i)
+      const duplicatedStepIds = findDuplicatedSteps(saga)
+      if (duplicatedStepIds.length > 0) {
+        return Result.fail(new DuplicatedStepIdsError({ stepIds: duplicatedStepIds }))
+      }
 
-        if (duplicatedStepIds.length > 0) {
-          return Result.fail(new DuplicatedStepIdsError({ stepIds: duplicatedStepIds }))
-        }
+      const dagResult = DAG.fromSaga(saga)
+      if (Result.isFailure(dagResult)) {
+        return dagResult
+      }
 
-        const dag = new DAG<Step<string, Input, unknown>>()
+      const dag = dagResult.value
 
-        type RunnableStep = Saga<Input>["steps"][number]
+      const sortResult = dag.topologicalSort()
+      if (Result.isFailure(sortResult)) {
+        return Result.fail(new StepCycleDetectedError())
+      }
 
-        const registered: ReadonlySet<StepRef> = new Set(saga.steps)
-        const isRegistered = (step: StepRef): step is RunnableStep => registered.has(step)
+      const executionResults = await Result.sequence(sortResult.value, async (orderedStep) => {
+        const stepResult = await executeStep<Input>(orderedStep, input, stepOutputs, span)
 
-        for (const step of saga.steps) {
-          dag.addNode(step)
-
-          for (const dependency of step.dependsOn) {
-            if (!isRegistered(dependency)) {
-              return Result.fail(new MissingDependencyError({ id: dependency.id }))
-            }
-
-            dag.addEdge(dependency, step)
-          }
-        }
-
-        const sortResult = dag.topologicalSort()
-        if (Result.isFailure(sortResult)) {
-          return Result.fail(new StepCycleDetectedError())
-        }
-
-        for (const orderedStep of sortResult.value) {
-          const stepResult = await orderedStep[executeStep](input, results)
-
-          if (Result.isFailure(stepResult)) {
-            const error = stepResult.error.cause
-
-            span.addEvent("sagaz.step.failed", {
-              "sagaz.step.id": orderedStep.id,
-              "exception.message": errorToString(error),
-            })
-
-            for (const [step, result] of [...results.entries()].reverse()) {
-              try {
-                await step[compensateStep](result)
-              } catch (error) {
-                span.addEvent("sagaz.compensation.failed", {
-                  "sagaz.step.id": step.id,
-                  "exception.message": errorToString(error),
-                })
-              }
-            }
-
-            return Result.fail(
-              new StepExecutionError({
-                cause: error,
-              }),
-            )
+        if (Result.isFailure(stepResult)) {
+          for (const [step, result] of [...stepOutputs.entries()].reverse()) {
+            await compensateStep(step, result, span)
           }
 
-          results.set(orderedStep, stepResult.value)
+          return stepResult
         }
-      } catch (error) {
+
+        stepOutputs.set(orderedStep, stepResult.value)
+
+        return stepResult
+      })
+
+      if (Result.isFailure(executionResults)) {
         span.setStatus({ code: SpanStatusCode.ERROR })
 
-        if (error instanceof Error) {
-          span.recordException(error)
+        const cause = executionResults.error.cause
+
+        if (cause instanceof Error) {
+          span.recordException(cause)
         }
 
-        throw error
-      } finally {
-        span.end()
+        return executionResults
       }
 
       return Result.succeed()
     },
   )
+}
+
+async function executeStep<Input>(
+  orderedStep: Step<string, Input, unknown>,
+  input: Input,
+  stepOutputs: Map<StepRef, unknown>,
+  span: Span,
+): Promise<Result.Result<unknown, StepExecutionError>> {
+  const stepResult = await orderedStep[executeStepSymbol](input, stepOutputs)
+
+  if (Result.isFailure(stepResult)) {
+    const error = stepResult.error.cause
+
+    span.addEvent("sagaz.step.failed", {
+      "sagaz.step.id": orderedStep.id,
+      "exception.message": errorToString(error),
+    })
+
+    return Result.fail(
+      new StepExecutionError({
+        cause: error,
+      }),
+    )
+  }
+
+  return stepResult
+}
+
+async function compensateStep(step: StepRef, result: unknown, span: Span) {
+  const compensationResult = await step[compensateStepSymbol](result)
+
+  if (Result.isFailure(compensationResult)) {
+    span.addEvent("sagaz.compensation.failed", {
+      "sagaz.step.id": step.id,
+      "exception.message": errorToString(compensationResult.error.cause),
+    })
+  }
+}
+
+function findDuplicatedSteps<Input>(saga: Saga<Input>): string[] {
+  const stepIds = saga.steps.map((s) => s.id)
+
+  const duplicatedStepIds = stepIds.filter((value, i) => stepIds.indexOf(value) !== i)
+
+  return duplicatedStepIds
 }

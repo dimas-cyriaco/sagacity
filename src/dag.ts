@@ -1,6 +1,9 @@
 import { Result } from "@praha/byethrow"
 import { ErrorFactory } from "@praha/error-factory"
 
+import { MissingDependencyError, type SagaDefinitionError } from "./errors.ts"
+import type { Saga, Step, StepRef } from "./saga.ts"
+
 type NodeId = string
 type AdjacencyEntry<Node> = { node: Node; outgoingIds: NodeId[] }
 
@@ -91,5 +94,30 @@ export class DAG<Node extends { id: NodeId }> {
     sorted.push(current.node)
 
     return Result.succeed()
+  }
+
+  public static fromSaga<Input>(
+    saga: Saga<Input>,
+  ): Result.Result<DAG<Step<string, Input, unknown>>, SagaDefinitionError> {
+    const dag = new DAG<Step<string, Input, unknown>>()
+
+    type RunnableStep = Saga<Input>["steps"][number]
+
+    const registered: ReadonlySet<StepRef> = new Set(saga.steps)
+    const isRegistered = (step: StepRef): step is RunnableStep => registered.has(step)
+
+    for (const step of saga.steps) {
+      dag.addNode(step)
+
+      for (const dependency of step.dependsOn) {
+        if (!isRegistered(dependency)) {
+          return Result.fail(new MissingDependencyError({ id: dependency.id }))
+        }
+
+        dag.addEdge(dependency, step)
+      }
+    }
+
+    return Result.succeed(dag)
   }
 }
