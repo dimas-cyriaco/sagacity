@@ -75,10 +75,11 @@ it("records a Step failure on the Run span", async () => {
 
   expect(spans).toHaveSpan("sagaz.run", {
     status: SpanStatusCode.ERROR,
-    events: [
-      { name: "exception", attributes: { "exception.message": "Timeout" } },
-      { name: "sagaz.step.failed", attributes: { "sagaz.step.id": "ship" } },
-    ],
+    attributes: {
+      "error.type": "StepExecutionError",
+      "sagaz.failed_step.id": "ship",
+      "sagaz.saga.id": "checkout",
+    },
   })
 })
 
@@ -152,14 +153,9 @@ it("records a Saga definition failure on the Run span", async () => {
 
   expect(spans).toHaveSpan("sagaz.run", {
     status: SpanStatusCode.ERROR,
-    events: [
-      {
-        name: "exception",
-        attributes: {
-          "exception.message":
-            "The 'reserveStock' dependency passed to the 'charge' step is not registered",
-        },
-      },
-    ],
+    attributes: {
+      "error.type": "MissingDependencyError",
+      "sagaz.saga.id": "checkout",
+    },
   })
 })
