@@ -4,10 +4,6 @@ A TypeScript library for running **sagas** — multi-step workflows that roll
 completed work back through compensating actions when a step fails — over
 **Redis** with **BullMQ**. Orchestrated, durable, and parallel by default.
 
-> **Status: 0.x, pre-release.** The API below is the decided design (see
-> [`docs/`](./docs/plan.md)); the implementation is in progress. Expect
-> breakage until 1.0.
-
 ## Development
 
 - Install dependencies:

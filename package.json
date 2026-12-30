@@ -32,11 +32,16 @@
     "prepare": "vp config"
   },
   "dependencies": {
-    "@opentelemetry/api": "1.10.0"
+    "@opentelemetry/api": "1.10.0",
+    "@praha/byethrow": "^0.13.0",
+    "@praha/error-factory": "^1.4.1"
   },
   "devDependencies": {
     "@opentelemetry/context-async-hooks": "3.2.0",
     "@opentelemetry/sdk-trace": "3.2.0",
+    "@praha/byethrow-docs": "^0.13.0",
+    "@praha/byethrow-oxlint": "^0.13.0",
+    "@praha/byethrow-testing": "^0.13.0",
     "@types/node": "^26.6.5",
     "typescript": "^7.0.2",
     "vite-plus": "catalog:",

@@ -1,5 +1,17 @@
+import { Result } from "@praha/byethrow"
+import { ErrorFactory } from "@praha/error-factory"
+
+import { MissingDependencyError, type SagaDefinitionError } from "./errors.ts"
+import type { Saga, Step, StepRef } from "./saga.ts"
+
 type NodeId = string
 type AdjacencyEntry<Node> = { node: Node; outgoingIds: NodeId[] }
+
+class DAGCycleDetectedError extends ErrorFactory({
+  name: "DAGCycleDetectedError",
+  message: ({ path }) => `Cycle detected: ${path.join(", ")}`,
+  fields: ErrorFactory.fields<{ path: string[] }>(),
+}) {}
 
 export class DAG<Node extends { id: NodeId }> {
   private adjacencyList: Map<NodeId, AdjacencyEntry<Node>>
@@ -35,16 +47,19 @@ export class DAG<Node extends { id: NodeId }> {
    *
    * @throws {Error} If the graph contains a cycle.
    */
-  public topologicalSort(): Node[] {
+  public topologicalSort(): Result.Result<Node[], DAGCycleDetectedError> {
     let sorted: Node[] = []
     let visited = new Set<NodeId>()
     let path = new Set<NodeId>()
 
-    this.adjacencyList.forEach((value) => {
-      this.depthFirstSearch(value, sorted, visited, path)
-    })
+    for (let [_, value] of this.adjacencyList) {
+      const result = this.depthFirstSearch(value, sorted, visited, path)
+      if (Result.isFailure(result)) {
+        return result
+      }
+    }
 
-    return sorted.reverse()
+    return Result.succeed(sorted.reverse())
   }
 
   private depthFirstSearch(
@@ -52,28 +67,60 @@ export class DAG<Node extends { id: NodeId }> {
     sorted: Node[],
     visited: Set<NodeId>,
     path: Set<NodeId>,
-  ): void {
+  ): Result.Result<void, DAGCycleDetectedError> {
     if (path.has(current.node.id)) {
-      throw new Error("Cycle detected.")
+      return Result.fail(new DAGCycleDetectedError({ path: [...path, current.node.id] }))
     }
 
     if (visited.has(current.node.id)) {
-      return
+      return Result.succeed()
     }
 
     visited.add(current.node.id)
     path.add(current.node.id)
 
-    current.outgoingIds.forEach((neighborId) => {
+    for (let neighborId of current.outgoingIds) {
       const neighborEntry = this.adjacencyList.get(neighborId)
       if (!neighborEntry) {
-        return
+        continue
       }
 
-      this.depthFirstSearch(neighborEntry, sorted, visited, path)
-    })
+      const result = this.depthFirstSearch(neighborEntry, sorted, visited, path)
+      if (Result.isFailure(result)) {
+        return result
+      }
+    }
 
     path.delete(current.node.id)
     sorted.push(current.node)
+
+    return Result.succeed()
+  }
+
+  public static fromSaga<Input>(
+    saga: Saga<Input>,
+  ): Result.Result<DAG<Step<string, Input, unknown>>, SagaDefinitionError> {
+    const dag = new DAG<Step<string, Input, unknown>>()
+
+    type RunnableStep = Saga<Input>["steps"][number]
+
+    const registered: ReadonlySet<StepRef> = new Set(saga.steps)
+    const isRegistered = (step: StepRef): step is RunnableStep => registered.has(step)
+
+    for (const step of saga.steps) {
+      dag.addNode(step)
+
+      for (const dependency of step.dependsOn) {
+        if (!isRegistered(dependency)) {
+          return Result.fail(
+            new MissingDependencyError({ stepId: step.id, dependencyId: dependency.id }),
+          )
+        }
+
+        dag.addEdge(dependency, step)
+      }
+    }
+
+    return Result.succeed(dag)
   }
 }

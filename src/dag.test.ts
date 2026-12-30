@@ -22,11 +22,13 @@ describe("DAG", () => {
 
     // Act
 
-    const ordered = dag.topologicalSort()
+    const result = dag.topologicalSort()
 
     // Assert
 
-    expect(ordered.map((n) => n.id)).toEqual(["A", "B", "C", "E", "D"])
+    expect(result).toBeSuccess((ordered) => {
+      expect(ordered.map((n) => n.id)).toEqual(["A", "B", "C", "E", "D"])
+    })
   })
 
   it("topologicalSort includes disconnected components and isolated nodes", () => {
@@ -42,19 +44,21 @@ describe("DAG", () => {
 
     // Act
 
-    const ordered = dag.topologicalSort()
+    const result = dag.topologicalSort()
 
     // Assert
 
-    const ids = ordered.map((n) => n.id)
+    expect(result).toBeSuccess((ordered) => {
+      const ids = ordered.map((n) => n.id)
 
-    expect(ids).toHaveLength(5)
-    expect(ids).toEqual(expect.arrayContaining(["A", "B", "C", "D", "E"]))
-    expect(ids.indexOf("A")).toBeLessThan(ids.indexOf("B"))
-    expect(ids.indexOf("C")).toBeLessThan(ids.indexOf("D"))
+      expect(ids).toHaveLength(5)
+      expect(ids).toEqual(expect.arrayContaining(["A", "B", "C", "D", "E"]))
+      expect(ids.indexOf("A")).toBeLessThan(ids.indexOf("B"))
+      expect(ids.indexOf("C")).toBeLessThan(ids.indexOf("D"))
+    })
   })
 
-  it("topologicalSort throws when the graph contains a cycle", () => {
+  it("topologicalSort returns failure when the graph contains a cycle", () => {
     // Arrange
 
     const node = (id: string) => ({ id })
@@ -68,14 +72,14 @@ describe("DAG", () => {
 
     // Act
 
-    const sort = () => dag.topologicalSort()
+    const result = dag.topologicalSort()
 
     // Assert
 
-    expect(sort).toThrow()
+    expect(result).toBeFailure()
   })
 
-  it("topologicalSort throws when a node has an edge to itself", () => {
+  it("topologicalSort returns a failure when a node has an edge to itself", () => {
     // Arrange
 
     const dag = new DAG()
@@ -86,10 +90,10 @@ describe("DAG", () => {
 
     // Act
 
-    const sort = () => dag.topologicalSort()
+    const result = dag.topologicalSort()
 
     // Assert
 
-    expect(sort).toThrow()
+    expect(result).toBeFailure()
   })
 })
