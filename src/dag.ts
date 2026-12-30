@@ -111,7 +111,9 @@ export class DAG<Node extends { id: NodeId }> {
 
       for (const dependency of step.dependsOn) {
         if (!isRegistered(dependency)) {
-          return Result.fail(new MissingDependencyError({ id: dependency.id }))
+          return Result.fail(
+            new MissingDependencyError({ stepId: step.id, dependencyId: dependency.id }),
+          )
         }
 
         dag.addEdge(dependency, step)

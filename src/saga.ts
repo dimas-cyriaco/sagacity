@@ -25,10 +25,8 @@ export type Step<Id extends string, Input, Output> = {
   readonly [executeStepSymbol]: (
     input: Input,
     outputs: Outputs,
-  ) => Promise<Result.Result<Output, SagaExecutionError>>
-  readonly [compensateStepSymbol]: (
-    output: unknown,
-  ) => Promise<Result.Result<void, SagaExecutionError>>
+  ) => Result.ResultAsync<Output, SagaExecutionError>
+  readonly [compensateStepSymbol]: (output: unknown) => Result.ResultAsync<void, SagaExecutionError>
 }
 
 type OutputOf<S> = S extends Step<string, never, infer Output> ? Output : never
@@ -62,7 +60,8 @@ export function defineStep<
     async [executeStepSymbol](input, stepOutputs) {
       const dependencyOutputMappingResult = Result.sequence(dependencies, (dependency) => {
         if (!stepOutputs.has(dependency)) {
-          return Result.fail(new MissingDependencyOutputError())
+          const cause = new MissingDependencyOutputError({ dependencyId: dependency.id })
+          return Result.fail(new StepExecutionError({ cause }))
         }
 
         return Result.succeed([dependency.id, stepOutputs.get(dependency)] as const)
@@ -109,22 +108,29 @@ export function defineSaga<Input>({ id, steps }: Saga<Input>): Saga<Input> {
 export async function runSaga<Input>(
   saga: Saga<Input>,
   input: NoInfer<Input>,
-): Promise<Result.Result<void, SagaDefinitionError>> {
+): Result.ResultAsync<void, SagaDefinitionError> {
   return await tracer.withActiveSpan(
     "sagaz.run",
     {
       attributes: { "sagaz.saga.id": saga.id },
     },
-    async (span): Promise<Result.Result<void, SagaDefinitionError>> => {
+    async (span): Result.ResultAsync<void, SagaDefinitionError> => {
       const stepOutputs = new Map<StepRef, unknown>()
 
       const duplicatedStepIds = findDuplicatedSteps(saga)
+
       if (duplicatedStepIds.length > 0) {
-        return Result.fail(new DuplicatedStepIdsError({ stepIds: duplicatedStepIds }))
+        const error = new DuplicatedStepIdsError({ stepIds: duplicatedStepIds })
+
+        markSpanFailed(span, error)
+
+        return Result.fail(error)
       }
 
       const dagResult = DAG.fromSaga(saga)
       if (Result.isFailure(dagResult)) {
+        markSpanFailed(span, dagResult.error)
+
         return dagResult
       }
 
@@ -132,6 +138,8 @@ export async function runSaga<Input>(
 
       const sortResult = dag.topologicalSort()
       if (Result.isFailure(sortResult)) {
+        markSpanFailed(span, sortResult.error)
+
         return Result.fail(new StepCycleDetectedError())
       }
 
@@ -152,13 +160,7 @@ export async function runSaga<Input>(
       })
 
       if (Result.isFailure(executionResults)) {
-        span.setStatus({ code: SpanStatusCode.ERROR })
-
-        const cause = executionResults.error.cause
-
-        if (cause instanceof Error) {
-          span.recordException(cause)
-        }
+        markSpanFailed(span, executionResults.error)
 
         return executionResults
       }
@@ -168,12 +170,18 @@ export async function runSaga<Input>(
   )
 }
 
+function markSpanFailed(span: Span, error: Error) {
+  span.setStatus({ code: SpanStatusCode.ERROR })
+  span.recordException(error.cause instanceof Error ? error.cause : error)
+}
+
 async function executeStep<Input>(
   orderedStep: Step<string, Input, unknown>,
   input: Input,
   stepOutputs: Map<StepRef, unknown>,
   span: Span,
-): Promise<Result.Result<unknown, StepExecutionError>> {
+  // oxlint-disable-next-line byethrow/no-ambiguous-success-type
+): Result.ResultAsync<unknown, StepExecutionError> {
   const stepResult = await orderedStep[executeStepSymbol](input, stepOutputs)
 
   if (Result.isFailure(stepResult)) {

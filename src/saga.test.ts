@@ -151,7 +151,9 @@ describe("Saga", () => {
     // Assert
 
     expect(result).toBeFailure((error) => {
-      expect(error.message).toBe("A dependency passed to a Step is not registered")
+      expect(error.message).toBe(
+        "The 'reserveStock' dependency passed to the 'charge' step is not registered",
+      )
     })
     expect(execute).not.toHaveBeenCalled()
   })
@@ -173,7 +175,7 @@ describe("Saga", () => {
     // Assert
 
     expect(result).toBeFailure((error) => {
-      expect(error.message).toBe("Duplicated step ids passed to Saga")
+      expect(error.message).toBe("Duplicated step ids passed to saga: reserveStock")
     })
     expect(execute).not.toHaveBeenCalled()
   })

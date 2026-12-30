@@ -40,6 +40,7 @@
     "@opentelemetry/context-async-hooks": "3.2.0",
     "@opentelemetry/sdk-trace": "3.2.0",
     "@praha/byethrow-docs": "^0.13.0",
+    "@praha/byethrow-oxlint": "^0.13.0",
     "@praha/byethrow-testing": "^0.13.0",
     "@types/node": "^26.6.5",
     "typescript": "^7.0.2",

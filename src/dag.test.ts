@@ -1,4 +1,3 @@
-import { Result } from "@praha/byethrow"
 import { describe, expect, it } from "vite-plus/test"
 
 import { node } from "../tests/helpers.ts"
@@ -23,11 +22,13 @@ describe("DAG", () => {
 
     // Act
 
-    const ordered = Result.unwrap(dag.topologicalSort())
+    const result = dag.topologicalSort()
 
     // Assert
 
-    expect(ordered.map((n) => n.id)).toEqual(["A", "B", "C", "E", "D"])
+    expect(result).toBeSuccess((ordered) => {
+      expect(ordered.map((n) => n.id)).toEqual(["A", "B", "C", "E", "D"])
+    })
   })
 
   it("topologicalSort includes disconnected components and isolated nodes", () => {
@@ -43,16 +44,18 @@ describe("DAG", () => {
 
     // Act
 
-    const ordered = Result.unwrap(dag.topologicalSort())
+    const result = dag.topologicalSort()
 
     // Assert
 
-    const ids = ordered.map((n) => n.id)
+    expect(result).toBeSuccess((ordered) => {
+      const ids = ordered.map((n) => n.id)
 
-    expect(ids).toHaveLength(5)
-    expect(ids).toEqual(expect.arrayContaining(["A", "B", "C", "D", "E"]))
-    expect(ids.indexOf("A")).toBeLessThan(ids.indexOf("B"))
-    expect(ids.indexOf("C")).toBeLessThan(ids.indexOf("D"))
+      expect(ids).toHaveLength(5)
+      expect(ids).toEqual(expect.arrayContaining(["A", "B", "C", "D", "E"]))
+      expect(ids.indexOf("A")).toBeLessThan(ids.indexOf("B"))
+      expect(ids.indexOf("C")).toBeLessThan(ids.indexOf("D"))
+    })
   })
 
   it("topologicalSort returns failure when the graph contains a cycle", () => {
@@ -73,7 +76,7 @@ describe("DAG", () => {
 
     // Assert
 
-    expect(Result.isFailure(result)).toBeTruthy()
+    expect(result).toBeFailure()
   })
 
   it("topologicalSort returns a failure when a node has an edge to itself", () => {
@@ -91,6 +94,6 @@ describe("DAG", () => {
 
     // Assert
 
-    expect(Result.isFailure(result)).toBeTruthy()
+    expect(result).toBeFailure()
   })
 })

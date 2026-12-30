@@ -213,6 +213,9 @@ importers:
       '@praha/byethrow-docs':
         specifier: ^0.13.0
         version: 0.13.0(@praha/byethrow@0.13.0(typescript@7.0.2))
+      '@praha/byethrow-oxlint':
+        specifier: ^0.13.0
+        version: 0.13.0(@praha/byethrow@0.13.0(typescript@7.0.2))(oxlint@1.93.0(oxlint-tsgolint@7.0.2006)(vite-plus@1.6.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(typescript@7.0.2)))
       '@praha/byethrow-testing':
         specifier: ^0.13.0
         version: 0.13.0(@praha/byethrow@0.13.0(typescript@7.0.2))
@@ -585,6 +588,12 @@ packages:
     hasBin: true
     peerDependencies:
       '@praha/byethrow': 0.13.0
+
+  '@praha/byethrow-oxlint@0.13.0':
+    resolution: {integrity: sha512-cXbTuQsrC/DVRn6mj7xYTXpIQCCdCBTKabBGU2vPMle2fe+WV1z+GcBKZorJSS3T8h6Q82or4D96JvPYRH0faw==}
+    peerDependencies:
+      '@praha/byethrow': 0.13.0
+      oxlint: ^1.0.0
 
   '@praha/byethrow-testing@0.13.0':
     resolution: {integrity: sha512-VlkbqEbX5QFCurzXj0+5sJL7DtPfAy00NPAs2g7KCPauu5T2gffbv6iba0eRjVFdP7Nkw/xtptJWBgkT1RPMLA==}
@@ -1906,6 +1915,12 @@ snapshots:
       sqlite3: 6.0.1
     transitivePeerDependencies:
       - supports-color
+
+  '@praha/byethrow-oxlint@0.13.0(@praha/byethrow@0.13.0(typescript@7.0.2))(oxlint@1.93.0(oxlint-tsgolint@7.0.2006)(vite-plus@1.6.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(typescript@7.0.2)))':
+    dependencies:
+      '@oxlint/plugins': 1.93.0
+      '@praha/byethrow': 0.13.0(typescript@7.0.2)
+      oxlint: 1.93.0(oxlint-tsgolint@7.0.2006)(vite-plus@1.6.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(typescript@7.0.2))
 
   '@praha/byethrow-testing@0.13.0(@praha/byethrow@0.13.0(typescript@7.0.2))':
     dependencies:
