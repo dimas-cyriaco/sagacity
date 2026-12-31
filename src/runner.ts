@@ -36,7 +36,11 @@ export class RunNotFoundError extends ErrorFactory({
   message: "Run not found",
 }) {}
 
-export type SagaRunnerError = RunNotFoundError | StepExecutionError | UnexpectedError
+export type SagaRunnerError =
+  | RunNotFoundError
+  | StepExecutionError
+  | UnexpectedError
+  | SagaDefinitionError
 
 export class SagaRunner<SagaInput> {
   constructor(public readonly store: StateStore<SagaInput>) {}
@@ -45,6 +49,24 @@ export class SagaRunner<SagaInput> {
     saga: Saga<SagaInput>,
     input: SagaInput,
   ): Result.ResultAsync<SagaRun<SagaInput>, SagaRunnerError> {
+    const executionResult = await tracer.withActiveSpan(
+      "sagaz.run",
+      {
+        attributes: { "sagaz.saga.id": saga.id },
+      },
+      async (span): Result.ResultAsync<string, SagaRunnerError> => {
+        return this.runSagaWithSpan(saga, input, span)
+      },
+    )
+
+    if (Result.isFailure(executionResult)) {
+      return Result.fail(executionResult.error)
+    }
+
+    return Result.succeed({ id: executionResult.value, input, sagaDefinition: saga })
+  }
+
+  private async saveRun(input: SagaInput, saga: Saga<SagaInput>) {
     const result = await this.store.saveRun({
       input,
       sagaDefinition: saga,
@@ -54,26 +76,7 @@ export class SagaRunner<SagaInput> {
       result,
       Result.mapError(() => new UnexpectedError()),
     )
-
-    if (Result.isFailure(mappedResult)) {
-      return mappedResult
-    }
-
-    const executionResult = await tracer.withActiveSpan(
-      "sagaz.run",
-      {
-        attributes: { "sagaz.saga.id": saga.id },
-      },
-      async (span): Result.ResultAsync<void, SagaDefinitionError> => {
-        return this.runSagaWithSpan(saga, input, span)
-      },
-    )
-
-    if (Result.isFailure(executionResult)) {
-      return Result.fail(new StepExecutionError({ cause: executionResult.error }))
-    }
-
-    return Result.succeed({ id: mappedResult.value, input, sagaDefinition: saga })
+    return mappedResult
   }
 
   public async getRun(
@@ -90,7 +93,7 @@ export class SagaRunner<SagaInput> {
     saga: Saga<SagaInput>,
     input: SagaInput,
     span: Span,
-  ): Result.ResultAsync<void, SagaDefinitionError> {
+  ): Result.ResultAsync<string, SagaRunnerError> {
     const stepOutputs = new Map<StepRef, unknown>()
 
     const duplicatedStepIds = this.findDuplicatedSteps(saga)
@@ -121,6 +124,13 @@ export class SagaRunner<SagaInput> {
       return Result.fail(cause)
     }
 
+    const saveRunResult = await this.saveRun(input, saga)
+
+    if (Result.isFailure(saveRunResult)) {
+      this.markSpanFailed(span, saveRunResult.error)
+      return saveRunResult
+    }
+
     const executionResults = await Result.sequence(sortResult.value, async (orderedStep) => {
       const stepResult = await this.executeStep<SagaInput>(orderedStep, input, stepOutputs, span)
 
@@ -141,7 +151,7 @@ export class SagaRunner<SagaInput> {
       return executionResults
     }
 
-    return Result.succeed()
+    return Result.succeed(saveRunResult.value)
   }
 
   private findDuplicatedSteps(saga: Saga<SagaInput>): string[] {
