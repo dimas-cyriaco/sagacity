@@ -1,20 +1,13 @@
-import { SpanStatusCode, type Span } from "@opentelemetry/api"
 import { Result } from "@praha/byethrow"
 
-import { DAG } from "./dag.ts"
 import {
-  DuplicatedStepIdsError,
   MissingDependencyOutputError,
-  StepCycleDetectedError,
   StepExecutionError,
-  type SagaDefinitionError,
   type SagaExecutionError,
 } from "./errors.ts"
-import { tracer } from "./instrumentation.ts"
-import { errorToString } from "./utils.ts"
 
-const executeStepSymbol = Symbol("executeStep")
-const compensateStepSymbol = Symbol("compensateStep")
+export const executeStepSymbol = Symbol("executeStep")
+export const compensateStepSymbol = Symbol("compensateStep")
 
 export type StepRef = Step<string, never, unknown>
 export type Outputs = ReadonlyMap<StepRef, unknown>
@@ -103,118 +96,4 @@ export type Saga<Input> = {
 
 export function defineSaga<Input>({ id, steps }: Saga<Input>): Saga<Input> {
   return Object.freeze({ id, steps: Object.freeze([...steps]) })
-}
-
-export async function runSaga<Input>(
-  saga: Saga<Input>,
-  input: NoInfer<Input>,
-): Result.ResultAsync<void, SagaDefinitionError> {
-  return await tracer.withActiveSpan(
-    "sagaz.run",
-    {
-      attributes: { "sagaz.saga.id": saga.id },
-    },
-    async (span): Result.ResultAsync<void, SagaDefinitionError> => {
-      const stepOutputs = new Map<StepRef, unknown>()
-
-      const duplicatedStepIds = findDuplicatedSteps(saga)
-
-      if (duplicatedStepIds.length > 0) {
-        const error = new DuplicatedStepIdsError({ stepIds: duplicatedStepIds })
-
-        markSpanFailed(span, error)
-
-        return Result.fail(error)
-      }
-
-      const dagResult = DAG.fromSaga(saga)
-      if (Result.isFailure(dagResult)) {
-        markSpanFailed(span, dagResult.error)
-
-        return dagResult
-      }
-
-      const dag = dagResult.value
-
-      const sortResult = dag.topologicalSort()
-      if (Result.isFailure(sortResult)) {
-        const cause = new StepCycleDetectedError()
-
-        markSpanFailed(span, cause)
-
-        return Result.fail(cause)
-      }
-
-      const executionResults = await Result.sequence(sortResult.value, async (orderedStep) => {
-        const stepResult = await executeStep<Input>(orderedStep, input, stepOutputs, span)
-
-        if (Result.isFailure(stepResult)) {
-          for (const [step, result] of [...stepOutputs.entries()].reverse()) {
-            await compensateStep(step, result, span)
-          }
-
-          return stepResult
-        }
-
-        stepOutputs.set(orderedStep, stepResult.value)
-
-        return stepResult
-      })
-
-      if (Result.isFailure(executionResults)) {
-        return executionResults
-      }
-
-      return Result.succeed()
-    },
-  )
-}
-
-function markSpanFailed(span: Span, error: Error, stepId?: string) {
-  span.setStatus({ code: SpanStatusCode.ERROR })
-  span.setAttribute("error.type", error.name)
-  span.setAttribute("sagaz.failed_step.id", stepId)
-}
-
-async function executeStep<Input>(
-  orderedStep: Step<string, Input, unknown>,
-  input: Input,
-  stepOutputs: Map<StepRef, unknown>,
-  span: Span,
-  // oxlint-disable-next-line byethrow/no-ambiguous-success-type
-): Result.ResultAsync<unknown, StepExecutionError> {
-  const stepResult = await orderedStep[executeStepSymbol](input, stepOutputs)
-
-  if (Result.isFailure(stepResult)) {
-    const error = stepResult.error.cause
-
-    markSpanFailed(span, stepResult.error, orderedStep.id)
-
-    return Result.fail(
-      new StepExecutionError({
-        cause: error,
-      }),
-    )
-  }
-
-  return stepResult
-}
-
-async function compensateStep(step: StepRef, result: unknown, span: Span) {
-  const compensationResult = await step[compensateStepSymbol](result)
-
-  if (Result.isFailure(compensationResult)) {
-    span.addEvent("sagaz.compensation.failed", {
-      "sagaz.step.id": step.id,
-      "exception.message": errorToString(compensationResult.error.cause),
-    })
-  }
-}
-
-function findDuplicatedSteps<Input>(saga: Saga<Input>): string[] {
-  const stepIds = saga.steps.map((s) => s.id)
-
-  const duplicatedStepIds = stepIds.filter((value, i) => stepIds.indexOf(value) !== i)
-
-  return duplicatedStepIds
 }

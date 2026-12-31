@@ -1,6 +1,10 @@
+import { Result } from "@praha/byethrow"
 import { describe, expect, expectTypeOf, it, vi } from "vite-plus/test"
 
-import { defineStep, defineSaga, runSaga } from "./saga.ts"
+import { runTestSaga } from "../tests/helpers.ts"
+import { InMemoryStateStore } from "./adapters/state-store/in-memory.ts"
+import { SagaRunner } from "./runner.ts"
+import { defineStep, defineSaga } from "./saga.ts"
 
 describe("Saga", () => {
   it("runs the execution function of the Step", async () => {
@@ -18,7 +22,7 @@ describe("Saga", () => {
 
     // Act
 
-    await runSaga(saga, undefined)
+    await runTestSaga(saga, undefined)
 
     // Assert
 
@@ -40,7 +44,7 @@ describe("Saga", () => {
 
     // Act
 
-    await runSaga(saga, "test input")
+    await runTestSaga(saga, "test input")
 
     // Assert
 
@@ -71,7 +75,7 @@ describe("Saga", () => {
 
     // Act
 
-    await runSaga(saga, "order-1")
+    await runTestSaga(saga, "order-1")
 
     // Assert
 
@@ -107,7 +111,7 @@ describe("Saga", () => {
 
     // Act
 
-    await runSaga(saga, "order-1")
+    await runTestSaga(saga, "order-1")
 
     // Assert
 
@@ -146,7 +150,7 @@ describe("Saga", () => {
 
     // Act
 
-    const result = await runSaga(saga, undefined)
+    const result = await runTestSaga(saga, undefined)
 
     // Assert
 
@@ -170,7 +174,7 @@ describe("Saga", () => {
 
     // Act
 
-    const result = await runSaga(saga, undefined)
+    const result = await runTestSaga(saga, undefined)
 
     // Assert
 
@@ -206,7 +210,7 @@ describe("Saga", () => {
 
     // Act
 
-    await runSaga(saga, { sku: "sku-42", orderId: "order-1" })
+    await runTestSaga(saga, { sku: "sku-42", orderId: "order-1" })
 
     // Assert
 
@@ -253,8 +257,8 @@ describe("Saga", () => {
 
     // Act
 
-    await runSaga(checkout, { sku: "sku-42", orderId: "order-1" })
-    await runSaga(replacement, { sku: "sku-99", returnId: "return-1" })
+    await runTestSaga(checkout, { sku: "sku-42", orderId: "order-1" })
+    await runTestSaga(replacement, { sku: "sku-99", returnId: "return-1" })
 
     // Assert
 
@@ -303,7 +307,7 @@ describe("Saga", () => {
 
     // Act
 
-    const result = await runSaga(saga, undefined)
+    const result = await runTestSaga(saga, undefined)
 
     // Assert
 
@@ -357,7 +361,7 @@ describe("Saga", () => {
 
     // Act
 
-    const result = await runSaga(saga, undefined)
+    const result = await runTestSaga(saga, undefined)
 
     // Assert
 
@@ -365,5 +369,41 @@ describe("Saga", () => {
       expect(error.message).toBe("An error ocurred while executing a step")
     })
     expect(attempts).toEqual(["refundPayment", "releaseStock"])
+  })
+
+  it("reads a run by ID from a new runner", async () => {
+    // Arrange
+
+    type Input = { orderId: string }
+
+    const stateStore = new InMemoryStateStore<Input>()
+    const runner = new SagaRunner(stateStore)
+
+    const ship = defineStep({
+      id: "ship",
+      dependsOn: [],
+      execute: () => {},
+    })
+
+    const saga = defineSaga<{ orderId: string }>({
+      id: "checkout",
+      steps: [ship],
+    })
+
+    // Act
+
+    const runResult = await runner.runSaga(saga, { orderId: "order-42" })
+
+    const newRunner = new SagaRunner(stateStore)
+    // oxlint-disable-next-line byethrow/prefer-result-matchers
+    const getResult = await newRunner.getRun(saga.id, Result.unwrap(runResult)?.id)
+
+    // Assert
+
+    expect(runResult).toBeSuccess(({ id: originalId }) => {
+      expect(getResult).toBeSuccess(({ id: retrievedId }) => {
+        expect(retrievedId).toEqual(originalId)
+      })
+    })
   })
 })
