@@ -3,7 +3,8 @@ import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-ho
 import { TracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vite-plus/test"
 
-import { defineStep, defineSaga, runSaga } from "./saga.ts"
+import { runTestSaga } from "../tests/helpers.ts"
+import { defineStep, defineSaga } from "./saga.ts"
 
 const exporter = new InMemorySpanExporter()
 const provider = new TracerProvider({
@@ -41,7 +42,7 @@ it("propagates the Run span to an async Step", async () => {
 
   // Act
 
-  await runSaga(saga, undefined)
+  await runTestSaga(saga, undefined)
 
   // Assert
 
@@ -67,7 +68,7 @@ it("records a Step failure on the Run span", async () => {
 
   // Act
 
-  await runSaga(saga, undefined)
+  await runTestSaga(saga, undefined)
 
   // Assert
 
@@ -107,7 +108,7 @@ it("records a compensation failure on the Run span", async () => {
 
   // Act
 
-  await runSaga(saga, undefined)
+  await runTestSaga(saga, undefined)
 
   // Assert
 
@@ -145,7 +146,7 @@ it("records a Saga definition failure on the Run span", async () => {
 
   // Act
 
-  await runSaga(saga, undefined)
+  await runTestSaga(saga, undefined)
 
   // Assert
 
