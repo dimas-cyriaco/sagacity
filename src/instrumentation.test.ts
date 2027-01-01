@@ -34,7 +34,7 @@ it("propagates the Run span to an async Step", async () => {
     dependsOn: [],
     execute: async () => {
       await Promise.resolve()
-      provider.getTracer("sagaz.test").startSpan("test.ship").end()
+      provider.getTracer("sagacity.test").startSpan("test.ship").end()
     },
   })
 
@@ -49,7 +49,7 @@ it("propagates the Run span to an async Step", async () => {
   const spans = exporter.getFinishedSpans()
 
   expect(spans).toHaveSpan("test.ship", {
-    parent: "sagaz.run",
+    parent: "sagacity.run",
   })
 })
 
@@ -74,12 +74,12 @@ it("records a Step failure on the Run span", async () => {
 
   const spans = exporter.getFinishedSpans()
 
-  expect(spans).toHaveSpan("sagaz.run", {
+  expect(spans).toHaveSpan("sagacity.run", {
     status: SpanStatusCode.ERROR,
     attributes: {
       "error.type": "StepExecutionError",
-      "sagaz.failed_step.id": "ship",
-      "sagaz.saga.id": "checkout",
+      "sagacity.failed_step.id": "ship",
+      "sagacity.saga.id": "checkout",
     },
   })
 })
@@ -114,12 +114,12 @@ it("records a compensation failure on the Run span", async () => {
 
   const spans = exporter.getFinishedSpans()
 
-  expect(spans).toHaveSpan("sagaz.run", {
+  expect(spans).toHaveSpan("sagacity.run", {
     events: [
       {
-        name: "sagaz.compensation.failed",
+        name: "sagacity.compensation.failed",
         attributes: {
-          "sagaz.step.id": "charge",
+          "sagacity.step.id": "charge",
           "exception.message": "Refund unavailable",
         },
       },
@@ -152,11 +152,11 @@ it("records a Saga definition failure on the Run span", async () => {
 
   const spans = exporter.getFinishedSpans()
 
-  expect(spans).toHaveSpan("sagaz.run", {
+  expect(spans).toHaveSpan("sagacity.run", {
     status: SpanStatusCode.ERROR,
     attributes: {
       "error.type": "MissingDependencyError",
-      "sagaz.saga.id": "checkout",
+      "sagacity.saga.id": "checkout",
     },
   })
 })

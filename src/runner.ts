@@ -50,9 +50,9 @@ export class SagaRunner<SagaInput> {
     input: SagaInput,
   ): Result.ResultAsync<SagaRun<SagaInput>, SagaRunnerError> {
     const executionResult = await tracer.withActiveSpan(
-      "sagaz.run",
+      "sagacity.run",
       {
-        attributes: { "sagaz.saga.id": saga.id },
+        attributes: { "sagacity.saga.id": saga.id },
       },
       async (span): Result.ResultAsync<string, SagaRunnerError> => {
         return this.runSagaWithSpan(saga, input, span)
@@ -165,7 +165,7 @@ export class SagaRunner<SagaInput> {
   private markSpanFailed(span: Span, error: Error, stepId?: string) {
     span.setStatus({ code: SpanStatusCode.ERROR })
     span.setAttribute("error.type", error.name)
-    span.setAttribute("sagaz.failed_step.id", stepId)
+    span.setAttribute("sagacity.failed_step.id", stepId)
   }
 
   private async executeStep<Input>(
@@ -196,8 +196,8 @@ export class SagaRunner<SagaInput> {
     const compensationResult = await step[compensateStepSymbol](result)
 
     if (Result.isFailure(compensationResult)) {
-      span.addEvent("sagaz.compensation.failed", {
-        "sagaz.step.id": step.id,
+      span.addEvent("sagacity.compensation.failed", {
+        "sagacity.step.id": step.id,
         "exception.message": errorToString(compensationResult.error.cause),
       })
     }

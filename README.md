@@ -1,4 +1,4 @@
-# Sagaz
+# Sagacity
 
 A TypeScript library for running **sagas** — multi-step workflows that roll
 completed work back through compensating actions when a step fails — over
@@ -27,7 +27,7 @@ vp pack
 ## Usage
 
 ```sh
-npm install sagaz
+npm install sagacity
 # peer dependency — bring your own Redis client:
 npm install redis
 ```
@@ -40,7 +40,7 @@ Each Step is its own value. `dependsOn` references the step **values**, which is
 what makes `deps` typed and catches dependency cycles at compile time.
 
 ```ts
-import { defineStep, defineSaga } from "sagaz"
+import { defineStep, defineSaga } from "sagacity"
 
 type OrderInput = { orderId: string }
 
@@ -74,18 +74,18 @@ export const orderCheckout = defineSaga<OrderInput>({
 ### Run it
 
 ```ts
-import { createSagaz } from "sagaz"
+import { createSaga } from "sagacity"
 
-const sagaz = createSagaz({ connection: { url: "redis://localhost:6379" } })
+const saga = createSaga({ connection: { url: "redis://localhost:6379" } })
 
 // producer — enqueue and return immediately
-const { runId } = await sagaz.startRun(orderCheckout, { orderId: "o1" })
+const { runId } = await saga.startRun(orderCheckout, { orderId: "o1" })
 
 // worker — its own process, bound to one Saga
-const worker = sagaz.createWorker(orderCheckout, { concurrency: 10 })
+const worker = saga.createWorker(orderCheckout, { concurrency: 10 })
 
 // observe — status read
-const run = await sagaz.getRun(runId)
+const run = await saga.getRun(runId)
 // { status: 'running', steps: [{ id: 'reserveStock', status: 'succeeded' }, …] }
 ```
 
@@ -96,8 +96,8 @@ fires the moment its own dependencies finish.
 ### Testing without Redis
 
 ```ts
-import { createSagaz } from "sagaz"
-import { InMemoryTransport, InMemoryStateStore } from "sagaz/testing"
+import { createSaga } from "sagacity"
+import { InMemoryTransport, InMemoryStateStore } from "sagacity/testing"
 ```
 
 The in-memory fakes let you unit-test sagas with no external services.
