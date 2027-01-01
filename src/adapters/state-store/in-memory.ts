@@ -40,6 +40,6 @@ export class InMemoryStateStore<Input> implements StateStore<Input> {
   }
 
   private buildKey(sagaId: string, runId: string): string {
-    return `sagaz.${sagaId}.run.${runId}`
+    return `sagacity.${sagaId}.run.${runId}`
   }
 }
