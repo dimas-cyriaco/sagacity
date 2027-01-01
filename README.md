@@ -1,8 +1,7 @@
 # Sagacity
 
 A TypeScript library for running **sagas** — multi-step workflows that roll
-completed work back through compensating actions when a step fails — over
-**Redis** with **BullMQ**. Orchestrated, durable, and parallel by default.
+completed work back through compensating actions when a step fails.
 
 ## Development
 
@@ -37,7 +36,7 @@ Requires Node ≥ 22 and TypeScript ≥ 5.4.
 ### Define a Saga
 
 Each Step is its own value. `dependsOn` references the step **values**, which is
-what makes `deps` typed and catches dependency cycles at compile time.
+what makes `deps` typed.
 
 ```ts
 import { defineStep, defineSaga } from "sagacity"
@@ -78,6 +77,37 @@ import { createSaga } from "sagacity"
 
 const saga = createSaga({ connection: { url: "redis://localhost:6379" } })
 
+// run - run the saga
+const runId = await saga.runSaga(orderCheckout, { orderId: "o1" })
+
+// observe — status read
+const run = await saga.getRun(runId)
+// { status: 'running', steps: [{ id: 'reserveStock', status: 'running' }, …] }
+```
+
+If a Step fails, every already-succeeded Step is compensated in reverse-finish
+order and the Run ends `failed`.
+
+### Testing without Redis
+
+```ts
+import { createSaga } from "sagacity"
+import { InMemoryStateStore } from "sagacity/testing"
+```
+
+The in-memory fakes let you unit-test sagas with no external services.
+
+## Planned
+
+### Choreographed Saga
+
+- Use **BullMQ** to queue saga runs for background workers. Within each run, steps can execute in parallel as soon as their dependencies succeed.
+
+```ts
+import { createSaga } from "sagacity"
+
+const saga = createSaga({ connection: { url: "redis://localhost:6379" } })
+
 // producer — enqueue and return immediately
 const { runId } = await saga.startRun(orderCheckout, { orderId: "o1" })
 
@@ -88,19 +118,6 @@ const worker = saga.createWorker(orderCheckout, { concurrency: 10 })
 const run = await saga.getRun(runId)
 // { status: 'running', steps: [{ id: 'reserveStock', status: 'succeeded' }, …] }
 ```
-
-If a Step fails, every already-succeeded Step is compensated in reverse-finish
-order and the Run ends `failed`. Steps run **continuously in parallel** — each
-fires the moment its own dependencies finish.
-
-### Testing without Redis
-
-```ts
-import { createSaga } from "sagacity"
-import { InMemoryTransport, InMemoryStateStore } from "sagacity/testing"
-```
-
-The in-memory fakes let you unit-test sagas with no external services.
 
 ## License
 
