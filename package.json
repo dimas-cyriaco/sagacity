@@ -1,6 +1,6 @@
 {
-  "name": "sagaz",
-  "version": "0.0.1",
+  "name": "sagacity",
+  "version": "0.0.2",
   "description": "A TypeScript library for running sagas",
   "homepage": "https://github.com/dimas-cyriaco/sagaz#readme",
   "bugs": {
